@@ -1,11 +1,21 @@
-import { AlertTriangle, Check, Clock, Cpu, HelpCircle, PenLine, ShieldCheck, UserCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Clock,
+  Cpu,
+  FileSearch,
+  HelpCircle,
+  PenLine,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import { motion } from "motion/react";
 import type { AiResponseSource, ConfidenceTier, InsightProvenance, InsightStatus } from "../types";
 
 export function InsightStatusBadge({ status }: { status: InsightStatus }) {
   if (status === "approved") {
     return (
-      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-good-border)] bg-[var(--ss-good-bg)] text-[var(--ss-good-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-full">
+      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-good-border)] bg-[var(--ss-good-bg)] text-[var(--ss-good-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-md">
         <Check className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
         <span>Approved</span>
       </span>
@@ -13,22 +23,30 @@ export function InsightStatusBadge({ status }: { status: InsightStatus }) {
   }
   if (status === "challenged") {
     return (
-      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] text-[var(--ss-warn-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-full">
+      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] text-[var(--ss-warn-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-md">
         <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
         <span>Challenged</span>
       </span>
     );
   }
+  if (status === "evidence_requested") {
+    return (
+      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-info-border)] bg-[var(--ss-info-bg)] text-[var(--ss-info-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-md">
+        <FileSearch className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+        <span>Evidence requested</span>
+      </span>
+    );
+  }
   if (status === "needs_validation") {
     return (
-      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] text-[var(--ss-warn-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-full">
+      <span className="inline-flex items-center gap-1.5 border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] text-[var(--ss-warn-text)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-md">
         <HelpCircle className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
         <span>Needs validation</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 border border-[var(--ss-border-strong)] bg-[var(--ss-surface-muted)] text-[var(--ss-ink-muted)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-full">
+    <span className="inline-flex items-center gap-1.5 border border-[var(--ss-border-strong)] bg-[var(--ss-surface-muted)] text-[var(--ss-ink-muted)] px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 rounded-md">
       <Clock className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
       <span>Pending review</span>
     </span>
@@ -89,7 +107,7 @@ export function ConfidenceMeter({
         {[1, 2, 3].map((step) => (
           <span
             key={step}
-            className={`h-2 w-4 rounded-full transition-colors ${
+            className={`h-2 w-4 rounded-sm transition-colors ${
               step <= cfg.filled ? cfg.colorClass : "bg-[var(--ss-border-strong)]/60"
             }`}
           />

@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
+  ActivityLogEntry,
   AiResult,
   DatasetSummaryOutput,
   EmergingTheme,
   Insight,
+  OpportunityDirection,
   ScreenId,
   SegmentId,
   VisualEdition,
@@ -21,7 +23,10 @@ interface OverviewScreenProps {
   selectedSegment: SegmentId | "all";
   onSelectSegment: (segment: SegmentId | "all") => void;
   searchQuery: string;
+  onClearSearch?: () => void;
   insights: Insight[];
+  activityLog: ActivityLogEntry[];
+  selectedOpportunityId: OpportunityDirection["id"] | null;
   onNavigate: (screen: ScreenId) => void;
   onJumpToInsight: (insightId: string) => void;
   onLogAiQuery: (title: string, detail: string) => void;
@@ -32,7 +37,10 @@ export function OverviewScreen({
   selectedSegment,
   onSelectSegment,
   searchQuery,
+  onClearSearch,
   insights,
+  activityLog,
+  selectedOpportunityId,
   onNavigate,
   onJumpToInsight,
   onLogAiQuery,
@@ -159,12 +167,15 @@ export function OverviewScreen({
       </AnimatePresence>
 
       {/* Edition-specific Overview Canvas */}
-      {edition === "c" ? (
+      {edition === "v1" ? (
         <OverviewEditionC
           selectedSegment={selectedSegment}
           onSelectSegment={onSelectSegment}
           searchQuery={searchQuery}
+          onClearSearch={onClearSearch}
           insights={insights}
+          activityLog={activityLog}
+          selectedOpportunityId={selectedOpportunityId}
           onInspectTheme={setActiveTheme}
           onJumpToInsight={onJumpToInsight}
           onNavigate={onNavigate}
@@ -175,7 +186,11 @@ export function OverviewScreen({
         <OverviewEditionD
           selectedSegment={selectedSegment}
           onSelectSegment={onSelectSegment}
+          searchQuery={searchQuery}
+          onClearSearch={onClearSearch}
           insights={insights}
+          activityLog={activityLog}
+          selectedOpportunityId={selectedOpportunityId}
           onInspectTheme={setActiveTheme}
           onJumpToInsight={onJumpToInsight}
           onNavigate={onNavigate}

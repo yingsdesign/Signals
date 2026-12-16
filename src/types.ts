@@ -1,10 +1,21 @@
-export type VisualEdition = "c" | "d";
+export type VisualEdition = "v1" | "v2";
 
-export type ScreenId = "overview" | "insights" | "review" | "opportunities" | "summary";
+export type ScreenId =
+  | "overview"
+  | "insights"
+  | "review"
+  | "opportunities"
+  | "summary"
+  | "design-system";
 
 export type SegmentId = "performance" | "everyday" | "style" | "beginner";
 
-export type InsightStatus = "pending" | "approved" | "challenged" | "needs_validation";
+export type InsightStatus =
+  | "pending"
+  | "approved"
+  | "challenged"
+  | "needs_validation"
+  | "evidence_requested";
 
 export type InsightProvenance = "ai_generated" | "human_edited" | "human_approved";
 
@@ -82,6 +93,13 @@ export interface ChallengeRecord {
   submittedAt: string;
 }
 
+export interface EvidenceRequestRecord {
+  topic: string;
+  method: string;
+  ownerSegment: SegmentId | "multiple";
+  requestedAt: string;
+}
+
 export interface InsightEditRecord {
   previousTitle: string;
   previousExplanation: string;
@@ -96,14 +114,22 @@ export interface Insight {
   originalTitle: string;
   explanation: string;
   originalExplanation: string;
+  /** Layer 1: Directly observed counts, themes, and verbatim signals */
   observedEvidence: string;
+  /** Layer 2: Model's structured synthesis of what the evidence means */
   aiInterpretation: string;
+  /** Layer 3: Untested causal or strategic hypothesis */
   hypothesis: string;
+  /** Layer 4: Explicit methodological boundaries and sample caveats */
+  limitations: string;
+  /** Layer 5: Strategic consequence for collection architecture */
+  businessImplication: string;
+  /** Layer 6: Specific next test required before tooling commitment */
+  recommendedValidation: string;
   supportingMetrics: { label: string; value: string; note: string }[];
   relevantSegments: SegmentId[];
   confidenceTier: ConfidenceTier;
   confidenceRationale: string;
-  businessImplication: string;
   aiReasoningSummary: string;
   supportingQuotes: VerbatimQuote[];
   contradictingQuotes: VerbatimQuote[];
@@ -111,6 +137,7 @@ export interface Insight {
   provenance: InsightProvenance;
   flagReason?: string;
   challenge?: ChallengeRecord;
+  evidenceRequest?: EvidenceRequestRecord;
   editHistory: InsightEditRecord[];
   lastUpdatedAt: string;
 }
@@ -119,7 +146,16 @@ export interface ActivityLogEntry {
   id: string;
   timestamp: string;
   actor: "AI synthesis" | "Human reviewer";
-  kind: "generated" | "reviewed" | "edited" | "challenged" | "flagged" | "approved" | "selected" | "ai_query";
+  kind:
+    | "generated"
+    | "reviewed"
+    | "edited"
+    | "challenged"
+    | "flagged"
+    | "evidence_requested"
+    | "approved"
+    | "selected"
+    | "ai_query";
   title: string;
   detail: string;
   insightId?: string;
@@ -142,15 +178,27 @@ export interface OpportunityDirection {
   keyTradeOffs: string[];
   openQuestions: string[];
   validationHypothesis: string;
+  /** Grounded specification & segment priority alignment metrics for Product Comparison Chart */
+  comparisonSpecs: {
+    weightGrams: number;
+    midpointPriceUsd: number;
+    performanceFitPct: number;
+    everydayFitPct: number;
+    styleFitPct: number;
+    beginnerFitPct: number;
+  };
+  /** 10 structured comparison dimensions */
   matrix: {
-    segmentReach: string;
-    comfortProfile: string;
-    visualExpression: string;
-    pricePositioning: string;
-    durabilityRisk: string;
-    technicalCredibility: string;
-    dailyVersatility: string;
-    validationEffort: string;
+    targetAudience: string;
+    consumerAppeal: string;
+    comfort: string;
+    performance: string;
+    priceSensitivity: string;
+    weight: string;
+    productDifferentiation: string;
+    evidenceStrength: string;
+    risks: string;
+    unresolvedQuestions: string;
   };
 }
 
@@ -211,6 +259,26 @@ export interface RewriteInsightOutput {
   suggestedExplanation: string;
   changeRationale: string;
   preservedEvidenceNote: string;
+}
+
+export type CopilotIntent =
+  | "summarize"
+  | "explain_why"
+  | "compare_segments"
+  | "contradictions"
+  | "alternatives"
+  | "follow_up_research"
+  | "product_tradeoffs"
+  | "opportunity_qa"
+  | "freeform";
+
+export interface CopilotQueryOutput {
+  headline: string;
+  summary: string;
+  keyPoints: string[];
+  tradeOffOrRisk: string;
+  recommendedAction: string;
+  referencedInsightIds: string[];
 }
 
 export interface WorkspaceState {

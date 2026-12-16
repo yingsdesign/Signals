@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  FileSearch,
   Flag,
   HelpCircle,
   Sparkles,
@@ -33,6 +34,7 @@ import {
   ProvenanceLabel,
   SynthesisProgress,
 } from "./StatusIndicator";
+import { EmptyState } from "./ui/DesignPrimitives";
 
 interface InsightEngineScreenProps {
   insights: Insight[];
@@ -40,10 +42,16 @@ interface InsightEngineScreenProps {
   onClearFocus: () => void;
   selectedSegment: SegmentId | "all";
   onSelectSegment: (segment: SegmentId | "all") => void;
+  searchQuery: string;
+  onClearSearch?: () => void;
   onFlagUncertainty: (insightId: string, reason: string) => void;
   onSubmitChallenge: (
     insightId: string,
     challenge: { assumption: string; missingEvidence: string; contradictingSegment: SegmentId | "multiple" }
+  ) => void;
+  onRequestEvidence: (
+    insightId: string,
+    req: { topic: string; method: string; ownerSegment: SegmentId | "multiple" }
   ) => void;
   onEditInsight: (insightId: string, title: string, explanation: string, note?: string) => void;
   onOpenInReview: (insightId: string, mode?: "challenge" | "edit") => void;
@@ -63,8 +71,11 @@ export function InsightEngineScreen({
   onClearFocus,
   selectedSegment,
   onSelectSegment,
+  searchQuery,
+  onClearSearch,
   onFlagUncertainty,
   onSubmitChallenge,
+  onRequestEvidence,
   onEditInsight,
   onOpenInReview,
   onNavigate,
@@ -75,6 +86,10 @@ export function InsightEngineScreen({
   const [drawer, setDrawer] = useState<DrawerState>({ kind: "closed" });
   const [flaggingId, setFlaggingId] = useState<string | null>(null);
   const [flagNote, setFlagNote] = useState("");
+  const [requestingId, setRequestingId] = useState<string | null>(null);
+  const [evTopic, setEvTopic] = useState("");
+  const [evMethod, setEvMethod] = useState("Monadic quantitative concept test");
+  const [evSegment, setEvSegment] = useState<SegmentId | "multiple">("everyday");
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
   const [explainCache, setExplainCache] = useState<Record<string, AiResult<ExplainInsightOutput>>>({});
@@ -116,6 +131,7 @@ export function InsightEngineScreen({
   }, [focusedInsightId, onClearFocus, onSelectSegment]);
 
   const visibleInsights = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return insights.filter((ins) => {
       if (selectedSegment !== "all" && !ins.relevantSegments.includes(selectedSegment)) {
         return false;
@@ -123,9 +139,27 @@ export function InsightEngineScreen({
       if (statusFilter !== "all" && ins.status !== statusFilter) {
         return false;
       }
+      if (q) {
+        const haystack = [
+          ins.code,
+          ins.title,
+          ins.explanation,
+          ins.observedEvidence,
+          ins.aiInterpretation,
+          ins.hypothesis,
+          ins.limitations,
+          ins.businessImplication,
+          ins.recommendedValidation,
+          ...ins.supportingQuotes.map((qt) => qt.text),
+          ...ins.contradictingQuotes.map((qt) => qt.text),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       return true;
     });
-  }, [insights, selectedSegment, statusFilter]);
+  }, [insights, selectedSegment, statusFilter, searchQuery]);
 
   const toggleEvidence = (id: string) => {
     setExpandedEvidence((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -222,6 +256,17 @@ export function InsightEngineScreen({
     setFlagNote("");
   };
 
+  const handleConfirmRequestEvidence = (insightId: string) => {
+    if (!evTopic.trim()) return;
+    onRequestEvidence(insightId, {
+      topic: evTopic.trim(),
+      method: evMethod,
+      ownerSegment: evSegment,
+    });
+    setRequestingId(null);
+    setEvTopic("");
+  };
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -234,16 +279,17 @@ export function InsightEngineScreen({
             Beyond what consumers say.
           </h1>
           <p className="mt-3 max-w-[64ch] text-[15px] leading-relaxed text-[var(--ss-ink-muted)]">
-            AI-synthesized claims are never presented as final truth. Every card separates what was
-            directly observed, how the model interprets it, and what remains an untested hypothesis.
+            AI-synthesized claims are never presented as final truth. Every card explicitly separates
+            observed signals, AI interpretation, confidence, limitations, business implication, and
+            next validation.
           </p>
         </div>
 
-        <div className="edition-card-flat p-4 text-xs text-[var(--ss-ink-muted)] lg:max-w-[290px]">
-          <p className="font-semibold text-[var(--ss-ink)]">Three-layer reading model</p>
+        <div className="edition-card-flat p-4 text-xs text-[var(--ss-ink-muted)] lg:max-w-[320px]">
+          <p className="font-semibold text-[var(--ss-ink)]">Six-layer reading model</p>
           <p className="mt-1 leading-relaxed">
-            1. Observed evidence · 2. AI interpretation · 3. Hypothesis to validate. Confidence is
-            contextual, never an arbitrary probability.
+            1. Observed evidence · 2. AI interpretation · 3. Contextual confidence · 4.
+            Methodological limitations · 5. Business implication · 6. Recommended validation.
           </p>
         </div>
       </section>
@@ -293,33 +339,33 @@ export function InsightEngineScreen({
             <option value="approved">Approved</option>
             <option value="challenged">Challenged</option>
             <option value="needs_validation">Needs validation</option>
+            <option value="evidence_requested">Evidence requested</option>
           </select>
         </div>
       </section>
 
       {/* Insight Cards */}
       {visibleInsights.length === 0 ? (
-        <div className="edition-card px-6 py-12 text-center">
-          <p className="font-editorial text-xl text-[var(--ss-ink)]">No insights match these filters.</p>
-          <p className="mt-1.5 text-xs text-[var(--ss-ink-subtle)]">
-            Reset the segment or status filter to inspect all three synthesized insights.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectSegment("all");
-              setStatusFilter("all");
-            }}
-            className="mt-4 rounded-xl bg-[var(--ss-accent)] px-4 py-2 text-xs font-medium text-[var(--ss-accent-ink)] hover:bg-[var(--ss-accent-hover)] cursor-pointer"
-          >
-            Reset filters
-          </button>
-        </div>
+        <EmptyState
+          title="No insights match these filters"
+          description={
+            searchQuery.trim()
+              ? `No insight cards matched "${searchQuery.trim()}". Reset your segment, status, or search filter.`
+              : "Reset the segment or status filter to inspect all synthesized insights."
+          }
+          actionLabel="Reset filters"
+          onAction={() => {
+            onSelectSegment("all");
+            setStatusFilter("all");
+            onClearSearch?.();
+          }}
+        />
       ) : (
         <div className="space-y-6">
           {visibleInsights.map((insight, index) => {
             const isExpanded = Boolean(expandedEvidence[insight.id]);
             const isFlagging = flaggingId === insight.id;
+            const isRequesting = requestingId === insight.id;
             const isHighlighted = highlightId === insight.id;
 
             return (
@@ -378,7 +424,7 @@ export function InsightEngineScreen({
                     </div>
                   </div>
 
-                  {/* Three-Layer Epistemic Separation */}
+                  {/* Six-Layer Epistemic Separation */}
                   <div className="mt-6 grid gap-5 border-t border-[var(--ss-border)] pt-5 md:grid-cols-3">
                     <div>
                       <p className="font-mono text-[11px] font-medium text-[var(--ss-good-text)]">
@@ -395,42 +441,49 @@ export function InsightEngineScreen({
                       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ss-ink-muted)]">
                         {insight.aiInterpretation}
                       </p>
+                      <p className="mt-2 text-[11px] leading-relaxed text-[var(--ss-ink-subtle)]">
+                        <strong className="font-medium text-[var(--ss-ink)]">Method:</strong>{" "}
+                        {insight.aiReasoningSummary}
+                      </p>
                     </div>
                     <div className="border-t border-[var(--ss-border)] pt-4 md:border-t-0 md:border-l md:pl-5 md:pt-0">
-                      <p className="font-mono text-[11px] font-medium text-[var(--ss-warn-text)]">
-                        03 · Hypothesis requiring validation
+                      <p className="font-mono text-[11px] font-medium text-[var(--ss-ink)] mb-1.5">
+                        03 · Contextual confidence
                       </p>
+                      <ConfidenceMeter tier={insight.confidenceTier} />
                       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ss-ink-muted)]">
-                        {insight.hypothesis}
+                        {insight.confidenceRationale}
                       </p>
                     </div>
                   </div>
 
-                  {/* Contextual Confidence + Business Implication + Reasoning */}
-                  <div className="mt-5 grid gap-5 border-t border-[var(--ss-border)] pt-5 lg:grid-cols-12">
-                    <div className="lg:col-span-4">
-                      <p className="text-[11px] font-medium text-[var(--ss-ink-subtle)] mb-1.5">
-                        Contextual confidence
+                  <div className="mt-5 grid gap-5 border-t border-[var(--ss-border)] pt-5 md:grid-cols-3">
+                    <div>
+                      <p className="font-mono text-[11px] font-medium text-[var(--ss-warn-text)]">
+                        04 · Methodological limitations
                       </p>
-                      <ConfidenceMeter tier={insight.confidenceTier} />
-                      <p className="mt-1.5 text-xs leading-relaxed text-[var(--ss-ink-subtle)]">
-                        {insight.confidenceRationale}
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ss-ink-muted)]">
+                        {insight.limitations}
                       </p>
                     </div>
-                    <div className="lg:col-span-4">
-                      <p className="text-[11px] font-medium text-[var(--ss-ink-subtle)]">
-                        Potential business implication
+                    <div className="border-t border-[var(--ss-border)] pt-4 md:border-t-0 md:border-l md:pl-5 md:pt-0">
+                      <p className="font-mono text-[11px] font-medium text-[var(--ss-ink-subtle)]">
+                        05 · Potential business implication
                       </p>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[var(--ss-ink-muted)]">
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ss-ink-muted)]">
                         {insight.businessImplication}
                       </p>
                     </div>
-                    <div className="lg:col-span-4">
-                      <p className="text-[11px] font-medium text-[var(--ss-ink-subtle)]">
-                        AI reasoning summary
+                    <div className="border-t border-[var(--ss-border)] pt-4 md:border-t-0 md:border-l md:pl-5 md:pt-0">
+                      <p className="font-mono text-[11px] font-medium text-[var(--ss-info-text)]">
+                        06 · Recommended validation
                       </p>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[var(--ss-ink-muted)]">
-                        {insight.aiReasoningSummary}
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ss-ink-muted)]">
+                        {insight.recommendedValidation}
+                      </p>
+                      <p className="mt-2 text-[11px] leading-relaxed text-[var(--ss-ink-subtle)]">
+                        <strong className="font-medium text-[var(--ss-ink)]">Hypothesis:</strong>{" "}
+                        {insight.hypothesis}
                       </p>
                     </div>
                   </div>
@@ -448,6 +501,28 @@ export function InsightEngineScreen({
                       <p className="mt-0.5 text-[var(--ss-ink-muted)]">
                         <strong className="text-[var(--ss-ink)]">Missing evidence:</strong>{" "}
                         {insight.challenge.missingEvidence}
+                      </p>
+                    </div>
+                  )}
+
+                  {insight.evidenceRequest && (
+                    <div className="mt-4 rounded-[var(--ss-radius-sm)] border border-[var(--ss-info-border)] bg-[var(--ss-info-bg)] px-4 py-3 text-xs">
+                      <p className="font-semibold text-[var(--ss-info-text)]">
+                        Additional evidence requested ·{" "}
+                        <span className="font-mono font-normal">
+                          {insight.evidenceRequest.requestedAt}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-[var(--ss-ink-muted)]">
+                        <strong className="text-[var(--ss-ink)]">Question:</strong>{" "}
+                        {insight.evidenceRequest.topic}
+                      </p>
+                      <p className="mt-0.5 text-[var(--ss-ink-muted)]">
+                        <strong className="text-[var(--ss-ink)]">Method:</strong>{" "}
+                        {insight.evidenceRequest.method} ·{" "}
+                        {insight.evidenceRequest.ownerSegment === "multiple"
+                          ? "Cross-segment"
+                          : SEGMENT_MAP[insight.evidenceRequest.ownerSegment].shortName}
                       </p>
                     </div>
                   )}
@@ -570,6 +645,111 @@ export function InsightEngineScreen({
                   )}
                 </AnimatePresence>
 
+                {/* Inline Request Evidence Prompt */}
+                <AnimatePresence initial={false}>
+                  {isRequesting && (
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.16 }}
+                      className="border-t border-[var(--ss-border)] bg-[var(--ss-info-bg)] px-6 py-4 sm:px-7 space-y-3"
+                    >
+                      <p className="text-xs font-semibold text-[var(--ss-info-text)]">
+                        Request additional research evidence
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`ev-topic-${insight.id}`}
+                            className="block text-[11px] font-medium text-[var(--ss-ink)]"
+                          >
+                            What evidence is needed?
+                          </label>
+                          <input
+                            id={`ev-topic-${insight.id}`}
+                            type="text"
+                            value={evTopic}
+                            onChange={(e) => setEvTopic(e.target.value)}
+                            placeholder="e.g., 100-mile heel outsole abrasion comparison vs. rubber tread"
+                            className="edition-input mt-1 w-full px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`ev-seg-${insight.id}`}
+                            className="block text-[11px] font-medium text-[var(--ss-ink)]"
+                          >
+                            Target segment
+                          </label>
+                          <select
+                            id={`ev-seg-${insight.id}`}
+                            value={evSegment}
+                            onChange={(e) => setEvSegment(e.target.value as SegmentId | "multiple")}
+                            className="edition-input mt-1 w-full px-3 py-2 text-xs"
+                          >
+                            {AUDIENCE_SEGMENTS.map((seg) => (
+                              <option key={seg.id} value={seg.id}>
+                                {seg.shortName}
+                              </option>
+                            ))}
+                            <option value="multiple">Multiple segments</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor={`ev-method-${insight.id}`}
+                            className="text-[11px] font-medium text-[var(--ss-ink)] whitespace-nowrap"
+                          >
+                            Method
+                          </label>
+                          <select
+                            id={`ev-method-${insight.id}`}
+                            value={evMethod}
+                            onChange={(e) => setEvMethod(e.target.value)}
+                            className="edition-input px-3 py-1.5 text-xs"
+                          >
+                            <option value="Monadic quantitative concept test">
+                              Monadic quantitative concept test
+                            </option>
+                            <option value="Gabor-Granger price elasticity study">
+                              Gabor-Granger price elasticity study
+                            </option>
+                            <option value="6-week blind physical wear trial">
+                              6-week blind physical wear trial
+                            </option>
+                            <option value="Moderated qualitative follow-up">
+                              Moderated qualitative follow-up
+                            </option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmRequestEvidence(insight.id)}
+                            disabled={!evTopic.trim()}
+                            className="rounded-lg bg-[var(--ss-accent)] px-3.5 py-2 text-xs font-medium text-[var(--ss-accent-ink)] hover:bg-[var(--ss-accent-hover)] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                          >
+                            Log evidence request
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRequestingId(null);
+                              setEvTopic("");
+                            }}
+                            className="px-3 py-2 text-xs font-medium text-[var(--ss-ink-muted)] hover:text-[var(--ss-ink)] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 {/* Card Action Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ss-border)] bg-[var(--ss-surface-elevated)] px-6 py-3.5 sm:px-7">
                   <div className="flex flex-wrap items-center gap-2">
@@ -609,6 +789,7 @@ export function InsightEngineScreen({
                       type="button"
                       onClick={() => {
                         setFlaggingId(isFlagging ? null : insight.id);
+                        setRequestingId(null);
                         setFlagNote(insight.flagReason ?? "");
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
@@ -620,6 +801,33 @@ export function InsightEngineScreen({
                       <Flag className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>
                         {insight.status === "needs_validation" ? "Update flag" : "Flag uncertainty"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequestingId(isRequesting ? null : insight.id);
+                        setFlaggingId(null);
+                        setEvTopic(insight.evidenceRequest?.topic ?? "");
+                        setEvMethod(insight.evidenceRequest?.method ?? "Monadic quantitative concept test");
+                        setEvSegment(
+                          insight.evidenceRequest?.ownerSegment ??
+                            insight.relevantSegments[0] ??
+                            "everyday"
+                        );
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        insight.status === "evidence_requested"
+                          ? "border-[var(--ss-info-border)] bg-[var(--ss-info-bg)] text-[var(--ss-info-text)]"
+                          : "border-[var(--ss-border-strong)] bg-[var(--ss-surface)] text-[var(--ss-ink-muted)] hover:text-[var(--ss-ink)]"
+                      }`}
+                    >
+                      <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {insight.status === "evidence_requested"
+                          ? "Update request"
+                          : "Request evidence"}
                       </span>
                     </button>
                   </div>

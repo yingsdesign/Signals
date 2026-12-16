@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_ID = "gemini-4-hydrogen";
 
-type AnalyzeAction = "summarize" | "explain" | "alternatives" | "contradictions" | "rewrite";
+type AnalyzeAction = "summarize" | "explain" | "alternatives" | "contradictions" | "rewrite" | "copilot";
 
 const VALID_ACTIONS = new Set<AnalyzeAction>([
   "summarize",
@@ -19,6 +19,7 @@ const VALID_ACTIONS = new Set<AnalyzeAction>([
   "alternatives",
   "contradictions",
   "rewrite",
+  "copilot",
 ]);
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -45,6 +46,34 @@ const SYSTEM_INSTRUCTION = [
 ].join(" ");
 
 function buildPromptAndSchema(action: AnalyzeAction, payload: Record<string, unknown>) {
+  if (action === "copilot") {
+    const question = sanitizeText(payload.question, 600);
+    const intent = sanitizeText(payload.intent, 60) || "freeform";
+    const context = sanitizeText(payload.context, 5000);
+    return {
+      input: `Answer this product research question inside the SIGNAL / SHIFT workspace.\nIntent: ${intent}\nUser question: ${question}\n\nCurrent workspace & fictional dataset context:\n${context}\n\nProvide a concise headline, a 2-sentence grounded answer, 3 concrete data-backed key points (using only numbers from the fictional dataset), 1 explicit limitation/trade-off or risk, 1 recommended next human action, and referenced insight IDs (from ins-comfort, ins-style, ins-price).`,
+      schema: {
+        type: "object",
+        properties: {
+          headline: { type: "string" },
+          summary: { type: "string" },
+          keyPoints: { type: "array", items: { type: "string" } },
+          tradeOffOrRisk: { type: "string" },
+          recommendedAction: { type: "string" },
+          referencedInsightIds: { type: "array", items: { type: "string" } },
+        },
+        required: [
+          "headline",
+          "summary",
+          "keyPoints",
+          "tradeOffOrRisk",
+          "recommendedAction",
+          "referencedInsightIds",
+        ],
+      },
+    };
+  }
+
   if (action === "summarize") {
     const segmentLabel = sanitizeText(payload.segmentLabel, 80) || "All segments (n = 1,284)";
     const context = sanitizeText(payload.context, 4000);

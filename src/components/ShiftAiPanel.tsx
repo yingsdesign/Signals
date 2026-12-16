@@ -1,36 +1,51 @@
 import { useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Send, Sparkles, X } from "lucide-react";
-import type { Insight, ScreenId, SegmentId } from "../types";
+import { Check, ChevronLeft, ChevronRight, Send, Sparkles, Trash2, X } from "lucide-react";
+import type {
+  CopilotIntent,
+  CopilotQueryOutput,
+  Insight,
+  OpportunityDirection,
+  ScreenId,
+  SegmentId,
+} from "../types";
 import { EMERGING_THEMES, SEGMENT_MAP, STUDY_META } from "../data/researchData";
-import {
-  explainInsight,
-  getAlternativeInterpretations,
-  getContradictoryEvidence,
-  summarizeDataset,
-} from "../services/aiService";
+import { askShiftCopilot } from "../services/aiService";
 import { AiSourceNotice, SynthesisProgress } from "./StatusIndicator";
 
 interface ShiftAiPanelProps {
   insights: Insight[];
   selectedSegment: SegmentId | "all";
+  selectedOpportunityId: OpportunityDirection["id"] | null;
   onJumpToInsight: (insightId: string) => void;
   onNavigate: (screen: ScreenId) => void;
   onLogAiQuery: (title: string, detail: string, insightId?: string) => void;
   onClose?: () => void;
 }
 
-interface AiReply {
+interface CopilotMessage {
+  id: string;
   prompt: string;
-  headline: string;
-  bullets: string[];
-  caveat: string;
+  intent: CopilotIntent;
+  output: CopilotQueryOutput;
   source: "live" | "fallback";
   notice?: string;
 }
 
+const COPILOT_QUICK_ACTIONS: { label: string; prompt: string; intent: CopilotIntent }[] = [
+  { label: "Summarize signals", prompt: "Summarize the 1,284 consumer signals", intent: "summarize" },
+  { label: "Explain insight", prompt: "Why was the active insight generated?", intent: "explain_why" },
+  { label: "Compare segments", prompt: "Compare the 4 audience segments", intent: "compare_segments" },
+  { label: "Contradictions", prompt: "Surface contradictory signals in the study", intent: "contradictions" },
+  { label: "Alternative views", prompt: "Suggest alternative interpretations", intent: "alternatives" },
+  { label: "Follow-up research", prompt: "Recommend follow-up research studies", intent: "follow_up_research" },
+  { label: "Product trade-offs", prompt: "Explain product trade-offs across directions", intent: "product_tradeoffs" },
+  { label: "Opportunity Q&A", prompt: "Which product opportunity best fits the evidence?", intent: "opportunity_qa" },
+];
+
 export function ShiftAiPanel({
   insights,
   selectedSegment,
+  selectedOpportunityId,
   onJumpToInsight,
   onNavigate,
   onLogAiQuery,
@@ -40,89 +55,86 @@ export function ShiftAiPanel({
   const [viewMode, setViewMode] = useState<"summary" | "recommendations">("summary");
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [reply, setReply] = useState<AiReply | null>(null);
+  const [messages, setMessages] = useState<CopilotMessage[]>([]);
   const [showSuggestionCard, setShowSuggestionCard] = useState(true);
 
   const activeInsight = insights[cardIndex] ?? insights[0];
   const segmentLabel =
     selectedSegment === "all" ? "All 1,284 responses" : `${SEGMENT_MAP[selectedSegment].name}`;
 
-  const runPrompt = async (promptText: string, preset?: "summary" | "why" | "contradictions" | "alternatives") => {
+  const runPrompt = async (promptText: string, intent: CopilotIntent = "freeform") => {
     const clean = promptText.trim();
     if (!clean) return;
     setLoading(true);
 
-    if (preset === "why" || /why|reason/i.test(clean)) {
-      const res = await explainInsight(activeInsight);
-      setReply({
+    const res = await askShiftCopilot({
+      question: clean,
+      intent,
+      activeInsight,
+      allInsights: insights,
+      selectedSegment,
+      selectedOpportunityId,
+    });
+
+    setMessages((prev) => [
+      {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         prompt: clean,
-        headline: `${activeInsight.code}: Why this insight was generated`,
-        bullets: res.data.reasoningSteps.slice(0, 3),
-        caveat: res.data.blindSpot,
+        intent,
+        output: res.data,
         source: res.source,
         notice: res.notice,
-      });
-      onLogAiQuery(`Shift AI inquiry: ${activeInsight.code}`, clean, activeInsight.id);
-    } else if (preset === "contradictions" || /contradict|counter|risk|tension/i.test(clean)) {
-      const res = await getContradictoryEvidence(activeInsight);
-      setReply({
-        prompt: clean,
-        headline: `Contradictory signals on "${activeInsight.title}"`,
-        bullets: res.data.contradictions.map((c) => `${c.segment}: ${c.signalSummary}`),
-        caveat: res.data.overallTensionNote,
-        source: res.source,
-        notice: res.notice,
-      });
-      onLogAiQuery(`Shift AI contradiction scan: ${activeInsight.code}`, clean, activeInsight.id);
-    } else if (preset === "alternatives" || /alternat|other|interpret/i.test(clean)) {
-      const res = await getAlternativeInterpretations(activeInsight);
-      setReply({
-        prompt: clean,
-        headline: `Alternative framings for ${activeInsight.code}`,
-        bullets: res.data.interpretations.map((i) => `${i.title} — ${i.framing}`),
-        caveat: "Compare competing hypotheses before locking product tooling.",
-        source: res.source,
-        notice: res.notice,
-      });
-      onLogAiQuery(`Shift AI alternatives: ${activeInsight.code}`, clean, activeInsight.id);
-    } else {
-      const res = await summarizeDataset(selectedSegment);
-      setReply({
-        prompt: clean,
-        headline: res.data.headline,
-        bullets: res.data.keyPatterns,
-        caveat: res.data.caveat,
-        source: res.source,
-        notice: res.notice,
-      });
-      onLogAiQuery("Shift AI study summary", clean);
-    }
+      },
+      ...prev.slice(0, 4),
+    ]);
+
+    onLogAiQuery(
+      `Shift AI: ${clean.slice(0, 48)}`,
+      `${res.data.headline} (${res.source === "live" ? "live Gemini" : "local demo fallback"}).`,
+      res.data.referencedInsightIds[0]
+    );
 
     setLoading(false);
     setQuestion("");
   };
 
   return (
-    <aside className="flex h-full flex-col justify-between bg-[var(--ss-shell)] text-[var(--ss-ink)] border-l border-[var(--ss-border)]">
-      {/* Header matching Image 1 Fuse AI */}
+    <aside
+      aria-label="Shift AI Copilot"
+      className="flex h-full flex-col justify-between bg-[var(--ss-shell)] text-[var(--ss-ink)] border-l border-[var(--ss-border)]"
+    >
+      {/* Header */}
       <div>
         <div className="flex items-center justify-between border-b border-[var(--ss-border)] px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ss-accent-soft)] text-[var(--ss-accent)]">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[var(--ss-accent-soft)] text-[var(--ss-accent)]">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
-            <span className="text-sm font-semibold">Shift AI</span>
+            <span className="text-sm font-semibold">Shift AI Copilot</span>
           </div>
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close AI assistant"
-              className="rounded-md p-1 text-[var(--ss-ink-muted)] hover:bg-[var(--ss-surface-elevated)] hover:text-[var(--ss-ink)] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
+          <div className="flex items-center gap-1">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                aria-label="Clear Shift AI thread"
+                title="Clear thread"
+                className="rounded-md p-1 text-[var(--ss-ink-subtle)] hover:bg-[var(--ss-surface-elevated)] hover:text-[var(--ss-ink)] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close AI assistant"
+                className="rounded-md p-1 text-[var(--ss-ink-muted)] hover:bg-[var(--ss-surface-elevated)] hover:text-[var(--ss-ink)] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="border-b border-[var(--ss-border)] px-5 py-3">
@@ -137,9 +149,11 @@ export function ShiftAiPanel({
                 viewMode === "summary" ? "text-[var(--ss-ink)]" : "text-[var(--ss-ink-subtle)]"
               }`}
             >
-              Summary
+              Signal matrix
             </button>
-            <span className="text-[var(--ss-border-strong)]">·</span>
+            <span className="text-[var(--ss-border-strong)]" aria-hidden="true">
+              ·
+            </span>
             <button
               type="button"
               onClick={() => setViewMode("recommendations")}
@@ -162,7 +176,7 @@ export function ShiftAiPanel({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-[var(--ss-ink)]">
-                  {viewMode === "summary" ? "Recommended signal matrix" : activeInsight.title}
+                  {viewMode === "summary" ? "Signal matrix preview" : `${activeInsight.code}: ${activeInsight.title}`}
                 </p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ss-ink-muted)]">
                   {viewMode === "summary"
@@ -176,14 +190,13 @@ export function ShiftAiPanel({
                 aria-label="Hide suggestion card"
                 className="text-[var(--ss-ink-subtle)] hover:text-[var(--ss-ink)] cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Miniature Bubble Matrix matching Image 1 right sidebar widget */}
             <div className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface-muted)] p-3">
               <p className="text-[11px] font-medium text-[var(--ss-ink)] mb-2">
-                Themes × Segments
+                Themes × Segments (Perf · Day · Style · Beg)
               </p>
               <div className="space-y-1.5">
                 {EMERGING_THEMES.slice(0, 4).map((t) => (
@@ -199,6 +212,7 @@ export function ShiftAiPanel({
                           return (
                             <span
                               key={segId}
+                              title={`${SEGMENT_MAP[segId].shortName}: ${v}`}
                               className={`inline-flex h-5 w-5 items-center justify-center rounded-full border font-mono text-[9px] tabular-nums ${
                                 t.isConflicting && segId === "style"
                                   ? "border-[var(--ss-secondary)] bg-[var(--ss-secondary-soft)] text-[var(--ss-secondary-ink)]"
@@ -225,13 +239,12 @@ export function ShiftAiPanel({
                   onClick={() => onJumpToInsight(activeInsight.id)}
                   className="inline-flex items-center gap-1 rounded-md bg-[var(--ss-accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--ss-accent-hover)] shrink-0 cursor-pointer"
                 >
-                  <span>Use</span>
-                  <Check className="h-3 w-3" />
+                  <span>Inspect</span>
+                  <Check className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            {/* Pager < 1 2 3 > matching Image 1 */}
             <div className="flex items-center justify-center gap-2 text-[11px] text-[var(--ss-ink-muted)]">
               <button
                 type="button"
@@ -239,7 +252,7 @@ export function ShiftAiPanel({
                 aria-label="Previous insight"
                 className="p-1 hover:text-[var(--ss-ink)] cursor-pointer"
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               {insights.map((ins, i) => (
                 <button
@@ -261,67 +274,85 @@ export function ShiftAiPanel({
                 aria-label="Next insight"
                 className="p-1 hover:text-[var(--ss-ink)] cursor-pointer"
               >
-                <ChevronRight className="h-3.5 w-3.5" />
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
         )}
 
-        {/* AI Response / Synthesis Stream */}
-        {loading && <SynthesisProgress label="Analyzing fictional study responses…" />}
+        {/* Loading */}
+        {loading && <SynthesisProgress label="Querying fictional study evidence…" />}
 
-        {!loading && reply && (
-          <div className="rounded-[12px] border border-[var(--ss-border)] bg-[var(--ss-surface)] p-4 space-y-2.5 text-xs">
-            <p className="font-mono text-[10px] text-[var(--ss-ink-subtle)]">Q: {reply.prompt}</p>
-            <p className="font-semibold text-[var(--ss-ink)]">{reply.headline}</p>
-            <ul className="space-y-1.5 text-[11px] leading-relaxed text-[var(--ss-ink-muted)] list-disc pl-4">
-              {reply.bullets.map((b, idx) => (
+        {/* Conversation Thread */}
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            className="rounded-[12px] border border-[var(--ss-border)] bg-[var(--ss-surface)] p-4 space-y-2.5 text-xs"
+          >
+            <p className="font-mono text-[10px] text-[var(--ss-ink-subtle)]">Q: {msg.prompt}</p>
+            <p className="font-semibold text-[var(--ss-ink)]">{msg.output.headline}</p>
+            <p className="text-[11px] leading-relaxed text-[var(--ss-ink-muted)]">
+              {msg.output.summary}
+            </p>
+            <ul className="space-y-1 text-[11px] leading-relaxed text-[var(--ss-ink-muted)] list-disc pl-4">
+              {msg.output.keyPoints.map((b, idx) => (
                 <li key={idx}>{b}</li>
               ))}
             </ul>
-            <p className="text-[11px] leading-relaxed text-[var(--ss-secondary-ink)]">
-              <strong>Caveat:</strong> {reply.caveat}
+            <div className="rounded-lg border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ss-warn-text)]">
+              <strong>Limitation / trade-off:</strong> {msg.output.tradeOffOrRisk}
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--ss-ink)]">
+              <strong className="font-semibold">Next step:</strong> {msg.output.recommendedAction}
             </p>
-            <AiSourceNotice source={reply.source} notice={reply.notice} />
+            {msg.output.referencedInsightIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {msg.output.referencedInsightIds.map((id) => {
+                  const found = insights.find((i) => i.id === id);
+                  if (!found) return null;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onJumpToInsight(id)}
+                      className="font-mono text-[10px] font-medium text-[var(--ss-accent)] underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                    >
+                      Open {found.code}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <AiSourceNotice source={msg.source} notice={msg.notice} />
           </div>
-        )}
+        ))}
 
-        <p className="text-center text-[10px] text-[var(--ss-ink-subtle)]">
-          AI proposes patterns. Human reviewers verify and decide.
-        </p>
-
-        {/* Suggested Prompts */}
+        {/* Quick Copilot Actions (all 8 capabilities) */}
         <div className="space-y-2">
-          <p className="text-[11px] text-[var(--ss-ink-muted)]">Suggested prompts</p>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => void runPrompt("Summarize 1,284 signals", "summary")}
-              className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface)] px-2.5 py-1.5 text-[11px] text-[var(--ss-ink)] hover:border-[var(--ss-accent)] cursor-pointer"
-            >
-              Summarize signals
-            </button>
-            <button
-              type="button"
-              onClick={() => void runPrompt(`Why ${activeInsight.code}?`, "why")}
-              className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface)] px-2.5 py-1.5 text-[11px] text-[var(--ss-ink)] hover:border-[var(--ss-accent)] cursor-pointer"
-            >
-              Ask why ({activeInsight.code})
-            </button>
-            <button
-              type="button"
-              onClick={() => void runPrompt("Contradictions in data", "contradictions")}
-              className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface)] px-2.5 py-1.5 text-[11px] text-[var(--ss-ink)] hover:border-[var(--ss-accent)] cursor-pointer"
-            >
-              Contradictions
-            </button>
-            <button
-              type="button"
-              onClick={() => void runPrompt("Alternative framings", "alternatives")}
-              className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface)] px-2.5 py-1.5 text-[11px] text-[var(--ss-ink)] hover:border-[var(--ss-accent)] cursor-pointer"
-            >
-              Alternative views
-            </button>
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-medium text-[var(--ss-ink-muted)]">Copilot capabilities</p>
+            {!showSuggestionCard && (
+              <button
+                type="button"
+                onClick={() => setShowSuggestionCard(true)}
+                className="text-[10px] font-medium text-[var(--ss-accent)] hover:underline cursor-pointer"
+              >
+                Show matrix
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {COPILOT_QUICK_ACTIONS.map((item) => (
+              <button
+                key={item.intent}
+                type="button"
+                disabled={loading}
+                onClick={() => void runPrompt(item.prompt, item.intent)}
+                className="rounded-lg border border-[var(--ss-border)] bg-[var(--ss-surface)] px-2.5 py-1.5 text-left text-[11px] text-[var(--ss-ink)] hover:border-[var(--ss-accent)] disabled:opacity-50 cursor-pointer truncate"
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -331,7 +362,7 @@ export function ShiftAiPanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void runPrompt(question);
+            void runPrompt(question, "freeform");
           }}
           className="flex items-center gap-2 rounded-xl border border-[var(--ss-border-strong)] bg-[var(--ss-surface)] px-3 py-2"
         >
@@ -339,7 +370,8 @@ export function ShiftAiPanel({
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask about comfort, style, price..."
+            placeholder="Ask about segments, risks, shoes..."
+            aria-label="Ask Shift AI Copilot"
             className="min-w-0 flex-1 bg-transparent text-xs text-[var(--ss-ink)] placeholder:text-[var(--ss-ink-subtle)] focus:outline-none"
           />
           <button
@@ -348,17 +380,17 @@ export function ShiftAiPanel({
             aria-label="Send AI prompt"
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--ss-accent)] text-white disabled:opacity-40 cursor-pointer"
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </form>
         <div className="flex items-center justify-between text-[10px] text-[var(--ss-ink-subtle)]">
-          <span>Fictional demo data</span>
+          <span>Fictional demo dataset · Human judgment stays central</span>
           <button
             type="button"
             onClick={() => onNavigate("review")}
             className="font-medium text-[var(--ss-accent)] hover:underline cursor-pointer"
           >
-            Human Review →
+            Review →
           </button>
         </div>
       </div>

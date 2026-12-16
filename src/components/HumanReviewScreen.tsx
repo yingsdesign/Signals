@@ -3,11 +3,14 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  FileSearch,
   Flag,
   History,
   PenLine,
   RotateCcw,
   Sparkles,
+  Undo2,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
@@ -19,7 +22,7 @@ import type {
   ScreenId,
   SegmentId,
 } from "../types";
-import { AUDIENCE_SEGMENTS, SEGMENT_MAP } from "../data/researchData";
+import { AUDIENCE_SEGMENTS, OPPORTUNITIES, SEGMENT_MAP } from "../data/researchData";
 import { rewriteInsightWithFeedback } from "../services/aiService";
 import {
   AiSourceNotice,
@@ -28,10 +31,13 @@ import {
   ProvenanceLabel,
   SynthesisProgress,
 } from "./StatusIndicator";
+import { EmptyState } from "./ui/DesignPrimitives";
 
 interface HumanReviewScreenProps {
   insights: Insight[];
   activityLog: ActivityLogEntry[];
+  searchQuery: string;
+  onClearSearch?: () => void;
   focusTarget: { insightId: string; mode?: "challenge" | "edit" } | null;
   onClearFocusTarget: () => void;
   onApprove: (insightId: string) => void;
@@ -46,7 +52,14 @@ interface HumanReviewScreenProps {
     }
   ) => void;
   onFlagUncertainty: (insightId: string, reason: string) => void;
+  onRequestEvidence: (
+    insightId: string,
+    req: { topic: string; method: string; ownerSegment: SegmentId | "multiple" }
+  ) => void;
   onRestoreOriginal: (insightId: string) => void;
+  undoBanner: { label: string } | null;
+  onUndoLastAction: () => void;
+  onDismissUndo: () => void;
   onNavigate: (screen: ScreenId) => void;
   onLogAiQuery: (title: string, detail: string, insightId?: string) => void;
 }
@@ -56,6 +69,8 @@ type QueueFilter = "all" | InsightStatus;
 export function HumanReviewScreen({
   insights,
   activityLog,
+  searchQuery,
+  onClearSearch,
   focusTarget,
   onClearFocusTarget,
   onApprove,
@@ -63,14 +78,18 @@ export function HumanReviewScreen({
   onEdit,
   onChallenge,
   onFlagUncertainty,
+  onRequestEvidence,
   onRestoreOriginal,
+  undoBanner,
+  onUndoLastAction,
+  onDismissUndo,
   onNavigate,
   onLogAiQuery,
 }: HumanReviewScreenProps) {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [activeEditor, setActiveEditor] = useState<{
     insightId: string;
-    mode: "edit" | "challenge" | "flag";
+    mode: "edit" | "challenge" | "flag" | "evidence";
   } | null>(null);
   const [compareOriginalId, setCompareOriginalId] = useState<Record<string, boolean>>({});
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -89,6 +108,9 @@ export function HumanReviewScreen({
   const [contradictingSegment, setContradictingSegment] = useState<SegmentId | "multiple">("everyday");
 
   const [flagReason, setFlagReason] = useState("");
+  const [evTopic, setEvTopic] = useState("");
+  const [evMethod, setEvMethod] = useState("Monadic quantitative concept test");
+  const [evSegment, setEvSegment] = useState<SegmentId | "multiple">("everyday");
   const [formError, setFormError] = useState("");
 
   const startEdit = (insight: Insight) => {
@@ -115,6 +137,16 @@ export function HumanReviewScreen({
     setFlagReason(insight.flagReason ?? "");
     setFormError("");
     setActiveEditor({ insightId: insight.id, mode: "flag" });
+  };
+
+  const startEvidenceRequest = (insight: Insight) => {
+    setEvTopic(insight.evidenceRequest?.topic ?? "");
+    setEvMethod(insight.evidenceRequest?.method ?? "Monadic quantitative concept test");
+    setEvSegment(
+      insight.evidenceRequest?.ownerSegment ?? insight.relevantSegments[0] ?? "everyday"
+    );
+    setFormError("");
+    setActiveEditor({ insightId: insight.id, mode: "evidence" });
   };
 
   useEffect(() => {
@@ -144,18 +176,48 @@ export function HumanReviewScreen({
       approved: insights.filter((i) => i.status === "approved").length,
       challenged: insights.filter((i) => i.status === "challenged").length,
       needs_validation: insights.filter((i) => i.status === "needs_validation").length,
+      evidence_requested: insights.filter((i) => i.status === "evidence_requested").length,
     };
   }, [insights]);
 
   const validationQueue = useMemo(
-    () => insights.filter((i) => i.status === "needs_validation" || i.status === "challenged"),
+    () =>
+      insights.filter(
+        (i) =>
+          i.status === "needs_validation" ||
+          i.status === "challenged" ||
+          i.status === "evidence_requested"
+      ),
     [insights]
   );
 
   const visibleInsights = useMemo(() => {
-    if (queueFilter === "all") return insights;
-    return insights.filter((i) => i.status === queueFilter);
-  }, [insights, queueFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    return insights.filter((i) => {
+      if (queueFilter !== "all" && i.status !== queueFilter) return false;
+      if (q) {
+        const hay = [
+          i.code,
+          i.title,
+          i.explanation,
+          i.limitations,
+          i.recommendedValidation,
+          i.flagReason ?? "",
+          i.challenge?.assumption ?? "",
+          i.evidenceRequest?.topic ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [insights, queueFilter, searchQuery]);
+
+  const insightMap = useMemo(
+    () => Object.fromEntries(insights.map((i) => [i.id, i])) as Record<string, Insight>,
+    [insights]
+  );
 
   const handleRequestAiRewrite = async (insight: Insight) => {
     if (!rewritePrompt.trim()) {
@@ -211,6 +273,20 @@ export function HumanReviewScreen({
     setFormError("");
   };
 
+  const handleSaveEvidenceRequest = (insight: Insight) => {
+    if (!evTopic.trim()) {
+      setFormError("Please describe what evidence is needed before logging.");
+      return;
+    }
+    onRequestEvidence(insight.id, {
+      topic: evTopic.trim(),
+      method: evMethod,
+      ownerSegment: evSegment,
+    });
+    setActiveEditor(null);
+    setFormError("");
+  };
+
   const focusCard = (insightId: string) => {
     setQueueFilter("all");
     setHighlightId(insightId);
@@ -236,12 +312,12 @@ export function HumanReviewScreen({
           </h1>
           <p className="mt-3 max-w-[64ch] text-[15px] leading-relaxed text-[var(--ss-ink-muted)]">
             Approve sound interpretations, rewrite wording inline (with optional AI-assisted
-            drafting), challenge shaky assumptions, or route uncertain claims into the validation
-            queue. Every action updates the live audit log and decision brief.
+            drafting), challenge shaky assumptions, or request new research evidence. Every decision
+            is reversible and updates the downstream opportunity readiness.
           </p>
         </div>
 
-        <div className="edition-card-flat grid grid-cols-4 gap-4 px-5 py-4 text-xs shrink-0">
+        <div className="edition-card-flat grid grid-cols-5 gap-3 px-4 py-4 text-xs shrink-0">
           <div>
             <p className="font-mono text-2xl font-semibold text-[var(--ss-ink)] tabular-nums">
               {counts.pending}
@@ -266,8 +342,50 @@ export function HumanReviewScreen({
             </p>
             <p className="text-[11px] text-[var(--ss-ink-subtle)]">Flagged</p>
           </div>
+          <div>
+            <p className="font-mono text-2xl font-semibold text-[var(--ss-info-text)] tabular-nums">
+              {counts.evidence_requested}
+            </p>
+            <p className="text-[11px] text-[var(--ss-ink-subtle)]">Evidence</p>
+          </div>
         </div>
       </section>
+
+      {/* Reversible Action Undo Banner */}
+      <AnimatePresence>
+        {undoBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ss-radius-sm)] border border-[var(--ss-border-strong)] bg-[var(--ss-surface-elevated)] px-4 py-2.5 text-xs"
+            role="status"
+          >
+            <span className="text-[var(--ss-ink-muted)]">
+              <strong className="font-semibold text-[var(--ss-ink)]">Recorded:</strong>{" "}
+              {undoBanner.label}
+            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={onUndoLastAction}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--ss-accent)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Undo last action</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDismissUndo}
+                aria-label="Dismiss undo notice"
+                className="p-0.5 text-[var(--ss-ink-subtle)] hover:text-[var(--ss-ink)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Queue Filter Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -281,6 +399,7 @@ export function HumanReviewScreen({
               { id: "all", label: `All (${counts.all})` },
               { id: "pending", label: `Pending (${counts.pending})` },
               { id: "needs_validation", label: `Needs validation (${counts.needs_validation})` },
+              { id: "evidence_requested", label: `Evidence req. (${counts.evidence_requested})` },
               { id: "challenged", label: `Challenged (${counts.challenged})` },
               { id: "approved", label: `Approved (${counts.approved})` },
             ] as const
@@ -313,19 +432,19 @@ export function HumanReviewScreen({
       <div className="grid gap-7 lg:grid-cols-12 items-start">
         <div className="space-y-5 lg:col-span-8 min-w-0">
           {visibleInsights.length === 0 ? (
-            <div className="edition-card px-6 py-12 text-center">
-              <p className="font-editorial text-xl text-[var(--ss-ink)]">No insights in this queue.</p>
-              <p className="mt-1.5 text-xs text-[var(--ss-ink-subtle)]">
-                Switch back to “All” to review, edit, or challenge the remaining insights.
-              </p>
-              <button
-                type="button"
-                onClick={() => setQueueFilter("all")}
-                className="mt-4 rounded-xl bg-[var(--ss-accent)] px-4 py-2 text-xs font-medium text-[var(--ss-accent-ink)] hover:bg-[var(--ss-accent-hover)] cursor-pointer"
-              >
-                Show all insights
-              </button>
-            </div>
+            <EmptyState
+              title="No insights match this review queue"
+              description={
+                searchQuery.trim()
+                  ? `No insights matched "${searchQuery.trim()}". Reset your queue or search filter to review all items.`
+                  : "Switch back to “All” to review, edit, or challenge the remaining insights."
+              }
+              actionLabel="Show all insights"
+              onAction={() => {
+                setQueueFilter("all");
+                onClearSearch?.();
+              }}
+            />
           ) : (
             visibleInsights.map((insight) => {
               const editorMode =
@@ -345,9 +464,11 @@ export function HumanReviewScreen({
                       ? "ring-2 ring-[var(--ss-accent)]"
                       : insight.status === "approved"
                         ? "border-[var(--ss-good-border)]"
-                        : insight.status === "challenged" || insight.status === "needs_validation"
-                          ? "border-[var(--ss-warn-border)]"
-                          : ""
+                        : insight.status === "evidence_requested"
+                          ? "border-[var(--ss-info-border)]"
+                          : insight.status === "challenged" || insight.status === "needs_validation"
+                            ? "border-[var(--ss-warn-border)]"
+                            : ""
                   }`}
                 >
                   <div className="p-6">
@@ -464,6 +585,26 @@ export function HumanReviewScreen({
                           In validation queue:
                         </strong>{" "}
                         <span className="text-[var(--ss-ink)]">{insight.flagReason}</span>
+                      </div>
+                    )}
+
+                    {insight.evidenceRequest && editorMode !== "evidence" && (
+                      <div className="mt-4 rounded-[var(--ss-radius-sm)] border border-[var(--ss-info-border)] bg-[var(--ss-info-bg)] px-4 py-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold text-[var(--ss-info-text)]">
+                            Additional evidence requested
+                          </p>
+                          <span className="font-mono text-[11px] text-[var(--ss-info-text)] tabular-nums">
+                            {insight.evidenceRequest.requestedAt}
+                          </span>
+                        </div>
+                        <p className="text-[var(--ss-ink)]">{insight.evidenceRequest.topic}</p>
+                        <p className="text-[11px] text-[var(--ss-ink-muted)]">
+                          {insight.evidenceRequest.method} ·{" "}
+                          {insight.evidenceRequest.ownerSegment === "multiple"
+                            ? "Cross-segment"
+                            : SEGMENT_MAP[insight.evidenceRequest.ownerSegment].name}
+                        </p>
                       </div>
                     )}
                   </div>
@@ -805,6 +946,118 @@ export function HumanReviewScreen({
                         </div>
                       </motion.div>
                     )}
+                    {editorMode === "evidence" && (
+                      <motion.div
+                        key="inline-evidence"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className="border-t border-[var(--ss-border)] bg-[var(--ss-info-bg)] p-6 space-y-3"
+                      >
+                        <h3 className="text-xs font-semibold text-[var(--ss-info-text)]">
+                          Request additional research evidence
+                        </h3>
+
+                        {formError && (
+                          <p className="rounded-lg border border-[var(--ss-warn-border)] bg-[var(--ss-surface)] px-3 py-2 text-xs text-[var(--ss-warn-text)]">
+                            {formError}
+                          </p>
+                        )}
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div className="sm:col-span-2">
+                            <label
+                              htmlFor={`rev-ev-topic-${insight.id}`}
+                              className="block text-[11px] font-medium text-[var(--ss-ink)]"
+                            >
+                              Specific evidence question
+                            </label>
+                            <input
+                              id={`rev-ev-topic-${insight.id}`}
+                              type="text"
+                              value={evTopic}
+                              onChange={(e) => {
+                                setEvTopic(e.target.value);
+                                setFormError("");
+                              }}
+                              placeholder="e.g., Test whether monochrome colorways lift Style-conscious conversion"
+                              className="edition-input mt-1 w-full px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor={`rev-ev-seg-${insight.id}`}
+                              className="block text-[11px] font-medium text-[var(--ss-ink)]"
+                            >
+                              Segment scope
+                            </label>
+                            <select
+                              id={`rev-ev-seg-${insight.id}`}
+                              value={evSegment}
+                              onChange={(e) => setEvSegment(e.target.value as SegmentId | "multiple")}
+                              className="edition-input mt-1 w-full px-3 py-2 text-xs"
+                            >
+                              {AUDIENCE_SEGMENTS.map((seg) => (
+                                <option key={seg.id} value={seg.id}>
+                                  {seg.name}
+                                </option>
+                              ))}
+                              <option value="multiple">Multiple / cross-segment</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-1">
+                          <div className="flex items-center gap-2">
+                            <label
+                              htmlFor={`rev-ev-method-${insight.id}`}
+                              className="text-[11px] font-medium text-[var(--ss-ink)] whitespace-nowrap"
+                            >
+                              Method
+                            </label>
+                            <select
+                              id={`rev-ev-method-${insight.id}`}
+                              value={evMethod}
+                              onChange={(e) => setEvMethod(e.target.value)}
+                              className="edition-input px-3 py-1.5 text-xs"
+                            >
+                              <option value="Monadic quantitative concept test">
+                                Monadic quantitative concept test
+                              </option>
+                              <option value="Gabor-Granger price elasticity study">
+                                Gabor-Granger price elasticity study
+                              </option>
+                              <option value="6-week blind physical wear trial">
+                                6-week blind physical wear trial
+                              </option>
+                              <option value="Moderated qualitative follow-up">
+                                Moderated qualitative follow-up
+                              </option>
+                            </select>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEvidenceRequest(insight)}
+                              className="rounded-lg bg-[var(--ss-accent)] px-3.5 py-2 text-xs font-medium text-[var(--ss-accent-ink)] hover:bg-[var(--ss-accent-hover)] whitespace-nowrap cursor-pointer"
+                            >
+                              Log evidence request
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveEditor(null);
+                                setFormError("");
+                              }}
+                              className="px-3 py-2 text-xs font-medium text-[var(--ss-ink-muted)] hover:text-[var(--ss-ink)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
                   </AnimatePresence>
 
                   {/* Action Controls */}
@@ -866,20 +1119,43 @@ export function HumanReviewScreen({
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        editorMode === "flag" ? setActiveEditor(null) : startFlag(insight)
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ss-ink-muted)] hover:text-[var(--ss-warn-text)] whitespace-nowrap cursor-pointer"
-                    >
-                      <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {insight.status === "needs_validation"
-                          ? "Edit flag"
-                          : "Flag uncertainty"}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          editorMode === "evidence"
+                            ? setActiveEditor(null)
+                            : startEvidenceRequest(insight)
+                        }
+                        className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                          editorMode === "evidence" || insight.status === "evidence_requested"
+                            ? "text-[var(--ss-info-text)]"
+                            : "text-[var(--ss-ink-muted)] hover:text-[var(--ss-info-text)]"
+                        }`}
+                      >
+                        <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {insight.status === "evidence_requested"
+                            ? "Update request"
+                            : "Request evidence"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          editorMode === "flag" ? setActiveEditor(null) : startFlag(insight)
+                        }
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ss-ink-muted)] hover:text-[var(--ss-warn-text)] whitespace-nowrap cursor-pointer"
+                      >
+                        <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {insight.status === "needs_validation"
+                            ? "Edit flag"
+                            : "Flag uncertainty"}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
@@ -922,13 +1198,76 @@ export function HumanReviewScreen({
                       <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--ss-ink-muted)] line-clamp-2">
                         {item.status === "challenged" && item.challenge
                           ? item.challenge.missingEvidence
-                          : item.flagReason}
+                          : item.status === "evidence_requested" && item.evidenceRequest
+                            ? item.evidenceRequest.topic
+                            : item.flagReason}
                       </p>
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+          </section>
+
+          {/* Downstream Opportunity Impact */}
+          <section className="edition-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-[var(--ss-ink)]">
+                Downstream opportunity impact
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate("opportunities")}
+                className="text-[11px] font-medium text-[var(--ss-accent)] hover:underline underline-offset-4 cursor-pointer"
+              >
+                Compare A/B/C
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-[var(--ss-ink-subtle)]">
+              Live governance readiness of each candidate direction based on its supporting insights.
+            </p>
+            <ul className="mt-3 divide-y divide-[var(--ss-border)]">
+              {OPPORTUNITIES.map((opp) => {
+                const deps = opp.supportingInsightIds
+                  .map((id) => insightMap[id])
+                  .filter(Boolean);
+                const approvedDeps = deps.filter((d) => d.status === "approved").length;
+                const blockedDeps = deps.filter(
+                  (d) =>
+                    d.status === "challenged" ||
+                    d.status === "needs_validation" ||
+                    d.status === "evidence_requested"
+                ).length;
+
+                return (
+                  <li key={opp.id} className="py-2.5 first:pt-0 last:pb-0 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--ss-ink)]">
+                        {opp.letter}. {opp.title}
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] font-medium tabular-nums ${
+                          blockedDeps > 0
+                            ? "text-[var(--ss-warn-text)]"
+                            : approvedDeps === deps.length
+                              ? "text-[var(--ss-good-text)]"
+                              : "text-[var(--ss-ink-subtle)]"
+                        }`}
+                      >
+                        {approvedDeps}/{deps.length} approved
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--ss-ink-muted)]">
+                      {blockedDeps > 0
+                        ? `${blockedDeps} supporting insight${blockedDeps > 1 ? "s" : ""} flagged or challenged`
+                        : approvedDeps === deps.length
+                          ? "All supporting insights human-verified"
+                          : "Awaiting final human sign-off"}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
 
           <section className="edition-card p-5">
@@ -938,7 +1277,7 @@ export function HumanReviewScreen({
                 {activityLog.length} events
               </span>
             </div>
-            <ol className="mt-4 max-h-[420px] space-y-3.5 overflow-y-auto pr-1 divide-y divide-[var(--ss-border)]">
+            <ol className="mt-4 max-h-[360px] space-y-3.5 overflow-y-auto pr-1 divide-y divide-[var(--ss-border)]">
               {activityLog.map((entry) => (
                 <li key={entry.id} className="pt-3.5 first:pt-0">
                   <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--ss-ink-subtle)]">

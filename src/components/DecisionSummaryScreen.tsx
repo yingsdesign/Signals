@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Check, Copy, Download, Printer } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Copy, Download, Printer } from "lucide-react";
 import type {
   ActivityLogEntry,
   Insight,
@@ -7,7 +7,13 @@ import type {
   OpportunityDirection,
   ScreenId,
 } from "../types";
-import { OPPORTUNITIES, SEGMENT_MAP, STUDY_META } from "../data/researchData";
+import {
+  AUDIENCE_SEGMENTS,
+  CONFLICTING_SIGNALS,
+  OPPORTUNITIES,
+  SEGMENT_MAP,
+  STUDY_META,
+} from "../data/researchData";
 import { ConceptImage } from "./ConceptImage";
 import { InsightStatusBadge, ProvenanceLabel } from "./StatusIndicator";
 
@@ -35,6 +41,10 @@ export function DecisionSummaryScreen({
   onPrintReport,
 }: DecisionSummaryScreenProps) {
   const [copied, setCopied] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{
+    tone: "good" | "warn";
+    text: string;
+  } | null>(null);
 
   const selectedOpp = OPPORTUNITIES.find((o) => o.id === selectedOpportunityId) ?? null;
 
@@ -43,8 +53,9 @@ export function DecisionSummaryScreen({
     const approved = insights.filter((i) => i.status === "approved").length;
     const challenged = insights.filter((i) => i.status === "challenged").length;
     const flagged = insights.filter((i) => i.status === "needs_validation").length;
+    const evidenceRequested = insights.filter((i) => i.status === "evidence_requested").length;
     const humanEvents = activityLog.filter((e) => e.actor === "Human reviewer").length;
-    return { reviewed, approved, challenged, flagged, humanEvents };
+    return { reviewed, approved, challenged, flagged, evidenceRequested, humanEvents };
   }, [insights, activityLog]);
 
   const approvedInsights = insights.filter((i) => i.status === "approved");
@@ -66,6 +77,16 @@ export function DecisionSummaryScreen({
           question: `${ins.challenge.assumption} — Missing: ${ins.challenge.missingEvidence}`,
         });
       }
+      if (ins.evidenceRequest) {
+        const seg =
+          ins.evidenceRequest.ownerSegment === "multiple"
+            ? "Cross-segment"
+            : SEGMENT_MAP[ins.evidenceRequest.ownerSegment].shortName;
+        items.push({
+          source: `${ins.code} · Evidence requested (${seg})`,
+          question: `${ins.evidenceRequest.topic} [${ins.evidenceRequest.method}]`,
+        });
+      }
     }
     if (selectedOpp) {
       for (const q of selectedOpp.openQuestions) {
@@ -74,6 +95,13 @@ export function DecisionSummaryScreen({
     }
     return items;
   }, [insights, selectedOpp]);
+
+  const showFeedback = (tone: "good" | "warn", text: string) => {
+    setActionFeedback({ tone, text });
+    window.setTimeout(() => {
+      setActionFeedback((curr) => (curr?.text === text ? null : curr));
+    }, 3200);
+  };
 
   const buildMarkdownBrief = () => {
     const lines: string[] = [
@@ -85,12 +113,18 @@ export function DecisionSummaryScreen({
       `## Executive Summary`,
       `- Reviewed insights: ${stats.reviewed} / ${insights.length}`,
       `- Approved insights: ${stats.approved}`,
-      `- Challenged: ${stats.challenged} | Needs validation: ${stats.flagged}`,
+      `- Challenged: ${stats.challenged} | Flagged: ${stats.flagged} | Evidence requested: ${stats.evidenceRequested}`,
       `- Selected candidate: ${
         selectedOpp
           ? `Direction ${selectedOpp.letter} — ${selectedOpp.title} (Recommended for further validation)`
           : "Not yet selected"
       }`,
+      ``,
+      `## Key Consumer Evidence Snapshot`,
+      ...AUDIENCE_SEGMENTS.map(
+        (seg) =>
+          `- **${seg.name}** (${seg.count} responses, ${seg.sharePct}% share, median WTP $${seg.medianWtp}): ${seg.primaryDriver}`
+      ),
       ``,
       `## Recommended Direction for Further Validation`,
       selectedOpp
@@ -100,8 +134,11 @@ export function DecisionSummaryScreen({
             `Target audience: ${selectedOpp.targetAudience}`,
             `Product direction: ${selectedOpp.productDirection}`,
             ``,
-            `### Reasons for Selection`,
+            `### Human Rationale`,
             decisionRationale.trim() || "No custom rationale recorded yet.",
+            ``,
+            `### Product Trade-offs`,
+            ...selectedOpp.keyTradeOffs.map((t) => `- ${t}`),
             ``,
             `### Validation Hypothesis`,
             selectedOpp.validationHypothesis,
@@ -110,17 +147,18 @@ export function DecisionSummaryScreen({
       ``,
       `## Insights Review Record`,
       ...insights.map(
-        (i) => `- **${i.code} — ${i.title}** [${i.status} | ${i.provenance}]: ${i.explanation}`
+        (i) =>
+          `- **${i.code} — ${i.title}** [${i.status} | ${i.provenance}]: ${i.explanation} (Limitation: ${i.limitations})`
       ),
       ``,
-      `## Unresolved Questions & Flagged Uncertainties`,
+      `## Unresolved Questions & Evidence Requests`,
       ...(unresolvedQuestions.length > 0
         ? unresolvedQuestions.map((u) => `- **${u.source}:** ${u.question}`)
         : ["- No unresolved questions currently logged."]),
       ``,
-      `## Key Risks & Assumptions`,
-      ...(selectedOpp ? selectedOpp.keyTradeOffs.map((t) => `- ${t}`) : []),
-      `- Study caveat: Findings are derived from stated reactions to static concepts rather than blind physical wear trials or checkout-level price choice tests.`,
+      `## Risks & Methodological Limitations`,
+      ...insights.map((i) => `- **${i.code} limitation:** ${i.limitations}`),
+      `- **Static-concept limitation:** Findings reflect stated reactions to static concepts rather than blind physical wear trials.`,
       ``,
       `## Recommended Next Research Steps`,
       ...nextSteps.map(
@@ -134,25 +172,67 @@ export function DecisionSummaryScreen({
   };
 
   const handleCopyBrief = async () => {
+    const markdown = buildMarkdownBrief();
     try {
-      await navigator.clipboard.writeText(buildMarkdownBrief());
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
       setCopied(true);
+      showFeedback("good", "Decision brief copied to clipboard as Markdown.");
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = markdown;
+        ta.setAttribute("readonly", "");
+        ta.className = "fixed -left-[9999px] top-0 opacity-0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) {
+          setCopied(true);
+          showFeedback("good", "Decision brief copied to clipboard as Markdown.");
+          window.setTimeout(() => setCopied(false), 2200);
+          return;
+        }
+      } catch {
+        // Fall through to error banner
+      }
       setCopied(false);
+      showFeedback(
+        "warn",
+        "Clipboard access was blocked by the browser frame. Use Export .md instead."
+      );
     }
   };
 
   const handleDownloadMarkdown = () => {
-    const blob = new Blob([buildMarkdownBrief()], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "signal-shift-decision-brief.md";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    try {
+      const blob = new Blob([buildMarkdownBrief()], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "signal-shift-decision-brief.md";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showFeedback("good", "Downloaded signal-shift-decision-brief.md.");
+    } catch {
+      showFeedback("warn", "Could not generate .md download in this browser context.");
+    }
+  };
+
+  const handleTriggerPrint = () => {
+    try {
+      onPrintReport();
+      showFeedback("good", "Print dialog opened for executive brief.");
+    } catch {
+      showFeedback("warn", "Unable to open the print dialog in this window.");
+    }
   };
 
   const completedSteps = nextSteps.filter((s) => s.completed).length;
@@ -212,7 +292,7 @@ export function DecisionSummaryScreen({
           </button>
           <button
             type="button"
-            onClick={onPrintReport}
+            onClick={handleTriggerPrint}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ss-accent)] px-4 py-2 text-xs font-medium text-[var(--ss-accent-ink)] hover:bg-[var(--ss-accent-hover)] whitespace-nowrap cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
@@ -220,6 +300,24 @@ export function DecisionSummaryScreen({
           </button>
         </div>
       </section>
+
+      {actionFeedback && (
+        <div
+          role="status"
+          className={`no-print flex items-center gap-2 rounded-[var(--ss-radius-sm)] border px-4 py-2.5 text-xs font-medium ${
+            actionFeedback.tone === "good"
+              ? "border-[var(--ss-good-border)] bg-[var(--ss-good-bg)] text-[var(--ss-good-text)]"
+              : "border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] text-[var(--ss-warn-text)]"
+          }`}
+        >
+          {actionFeedback.tone === "good" ? (
+            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{actionFeedback.text}</span>
+        </div>
+      )}
 
       {/* Draft Prompt */}
       {(stats.reviewed < insights.length || !selectedOpp) && (
@@ -284,7 +382,7 @@ export function DecisionSummaryScreen({
             {unresolvedQuestions.length}
           </p>
           <p className="mt-1 text-[11px] text-[var(--ss-ink-muted)]">
-            {stats.challenged} challenged · {stats.flagged} flagged
+            {stats.challenged} challenged · {stats.flagged} flagged · {stats.evidenceRequested} ev. req.
           </p>
         </div>
         <div className="edition-card p-5">
@@ -295,6 +393,46 @@ export function DecisionSummaryScreen({
           <p className="mt-1 text-[11px] text-[var(--ss-ink-muted)]">
             {selectedOpp ? "For further validation" : "Choose on Screen 04"}
           </p>
+        </div>
+      </section>
+
+      {/* Key Consumer Evidence Snapshot */}
+      <section className="print-card edition-card p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--ss-ink)]">
+              Key consumer evidence snapshot
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--ss-ink-subtle)]">
+              {STUDY_META.totalResponses.toLocaleString()} fictional responses across 4 cohorts ·{" "}
+              {CONFLICTING_SIGNALS.length} structural trade-offs ({STUDY_META.fieldWindow})
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-[var(--ss-ink-subtle)]">
+            Fictional demo dataset
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {AUDIENCE_SEGMENTS.map((seg) => (
+            <div
+              key={seg.id}
+              className="rounded-[var(--ss-radius-sm)] border border-[var(--ss-border)] bg-[var(--ss-surface-muted)] p-3.5 text-xs"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="font-semibold text-[var(--ss-ink)]">{seg.shortName}</p>
+                <span className="font-mono text-[11px] text-[var(--ss-accent)] tabular-nums">
+                  {seg.sharePct}%
+                </span>
+              </div>
+              <p className="mt-1 font-mono text-[11px] text-[var(--ss-ink-subtle)] tabular-nums">
+                n = {seg.count} · WTP ${seg.medianWtp}
+              </p>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ss-ink-muted)]">
+                {seg.primaryDriver}
+              </p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -431,7 +569,7 @@ export function DecisionSummaryScreen({
         <div className="print-card edition-card p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--ss-ink)]">
-              Pending, challenged & flagged insights
+              Pending, challenged, flagged & evidence-requested
             </h2>
             <span className="font-mono text-xs text-[var(--ss-ink-subtle)] tabular-nums">
               {otherInsights.length}
@@ -490,7 +628,9 @@ export function DecisionSummaryScreen({
         </div>
 
         <div className="print-card edition-card p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-[var(--ss-ink)]">Risks & key assumptions</h2>
+          <h2 className="text-sm font-semibold text-[var(--ss-ink)]">
+            Product trade-offs & methodological limitations
+          </h2>
           <ul className="space-y-2.5 text-xs leading-relaxed text-[var(--ss-ink-muted)]">
             {selectedOpp?.keyTradeOffs.map((risk, i) => (
               <li key={i} className="flex gap-2.5">
@@ -498,23 +638,21 @@ export function DecisionSummaryScreen({
                 <span>{risk}</span>
               </li>
             ))}
+            {insights.map((ins, idx) => (
+              <li
+                key={ins.id}
+                className={`flex gap-2.5 ${idx === 0 ? "border-t border-[var(--ss-border)] pt-2.5" : ""}`}
+              >
+                <span className="font-mono text-[var(--ss-ink-subtle)] shrink-0">{ins.code}</span>
+                <span>{ins.limitations}</span>
+              </li>
+            ))}
             <li className="flex gap-2.5 border-t border-[var(--ss-border)] pt-2.5">
-              <span className="font-mono text-[var(--ss-ink-subtle)] shrink-0">
-                0{(selectedOpp?.keyTradeOffs.length ?? 0) + 1}
-              </span>
+              <span className="font-mono text-[var(--ss-ink-subtle)] shrink-0">Study</span>
               <span>
-                <strong className="text-[var(--ss-ink)]">Static-concept limitation:</strong> All
-                1,284 fictional responses reflect stated reactions rather than physical wear trials.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <span className="font-mono text-[var(--ss-ink-subtle)] shrink-0">
-                0{(selectedOpp?.keyTradeOffs.length ?? 0) + 2}
-              </span>
-              <span>
-                <strong className="text-[var(--ss-ink)]">Stated-price bias:</strong> Self-reported
-                median willingness to pay ($115–$175) typically overstates real checkout conversion
-                without competitive choice framing.
+                <strong className="text-[var(--ss-ink)]">Static-concept & WTP bias:</strong> All
+                1,284 fictional responses reflect stated reactions to renders rather than blind
+                physical wear trials or checkout-level price choice tests.
               </span>
             </li>
           </ul>

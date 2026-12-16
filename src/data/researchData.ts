@@ -433,8 +433,12 @@ export const INITIAL_INSIGHTS: Insight[] = [
     confidenceTier: "Strong directional signal",
     confidenceRationale:
       "High response volume (684 mentions) and consistent language patterns across all four segments. Still grounded in concept/survey text rather than physical wear trials.",
+    limitations:
+      "Findings reflect stated semantic associations with the word “comfort” in a digital survey, without blind physical wear-testing to measure actual underfoot softness, heel lockdown, or 300-mile outsole abrasion.",
     businessImplication:
       "Avoid positioning one “does-everything comfortable” hero shoe without specifying underfoot feel. Align cushioning density, outsole coverage, and retail messaging around one clear primary comfort job.",
+    recommendedValidation:
+      "Run a 6-week blind wear trial (n = 48 Performance + Everyday runners) measuring step-in comfort vs. mile-10 arch stability and lateral heel rubber wear.",
     aiReasoningSummary:
       "Clustered co-occurring modifiers next to “comfort” and “comfortable” across open-text answers. Found low lexical overlap between Performance responses (“light”, “snappy”, “disappears”, “stable”) and Beginner/Everyday responses (“pillow”, “soft”, “knees”, “step-in”), then cross-checked against durability complaints (438 mentions).",
     supportingQuotes: [
@@ -510,8 +514,12 @@ export const INITIAL_INSIGHTS: Insight[] = [
     confidenceTier: "Moderate polarized signal",
     confidenceRationale:
       "Strong internal agreement at both poles, creating a clear 44–50 point gap. However, the largest cohort (Everyday runners, n = 418) sits squarely in the middle and reactions were captured on static concept renders.",
+    limitations:
+      "Concept reactions relied on static side-profile renders with high-contrast accent clips; respondents were not shown monochrome tonal hardware variants or 360-degree on-foot lifestyle styling.",
     businessImplication:
       "Visual compromise risks looking generic to both poles. Decide whether the hero SKU targets the technical cred pole or the versatile minimal pole, and use targeted colorway stories rather than over-decorating a single upper.",
+    recommendedValidation:
+      "Field a monadic quantitative concept & colorway test (n ≈ 600) pitting matte tonal technical hardware against bright contrast overlays across Everyday and Style-conscious panels.",
     aiReasoningSummary:
       "Compared top-2 attribute rankings and sentiment polarity across the 4 cohorts on silhouette-related comments (519 mentions) and paired them with the 376 day-to-run versatility comments. Note: the phrase “younger” reflects sample skew in the Style-conscious cohort and deserves human verification before generalizing.",
     supportingQuotes: [
@@ -577,8 +585,12 @@ export const INITIAL_INSIGHTS: Insight[] = [
     confidenceTier: "Emerging hypothesis",
     confidenceRationale:
       "Built on 492 stated-preference comments and self-reported willingness to pay. Stated WTP reliably overstates actual purchase conversion unless tested in a realistic choice or Van Westendorp study.",
+    limitations:
+      "Self-reported median willingness-to-pay ($115–$175) consistently inflates real checkout elasticity and omits promotional discounting behavior (such as Everyday runners waiting for 25% seasonal sales).",
     businessImplication:
       "Do not cut material quality purely to hit $115 across the entire line. Instead, test plain-language benefit architecture at $140–$160 and explicitly decide whether Beginners belong in a separate take-down SKU.",
+    recommendedValidation:
+      "Execute a Gabor-Granger or discrete choice pricing study across $125, $140, $155, and $170 with and without plain-language 350-mile durability claims.",
     aiReasoningSummary:
       "Cross-tabulated stated median WTP across the four segments against the 492 price mentions and 289 onboarding/jargon mentions. Noted that negative price comments from Performance runners usually referenced durability disappointment, whereas Beginner comments referenced uncertainty about sticking with running.",
     supportingQuotes: [
@@ -652,15 +664,25 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     ],
     validationHypothesis:
       "If zoned high-abrasion heel rubber is proven durable in a 6-week wear test, Performance and faster Everyday runners will trade modest plushness for sub-220 g responsiveness.",
+    comparisonSpecs: {
+      weightGrams: 215,
+      midpointPriceUsd: 152,
+      performanceFitPct: 78,
+      everydayFitPct: 54,
+      styleFitPct: 66,
+      beginnerFitPct: 41,
+    },
     matrix: {
-      segmentReach: "Focused — strongest with Performance (27%) & faster Everyday",
-      comfortProfile: "Featherweight & responsive; firmer step-in",
-      visualExpression: "Kinetic & stripped-back; semi-translucent upper",
-      pricePositioning: "$145–$160 (above Beginner median)",
-      durabilityRisk: "Higher — zoned rubber & thin mesh wear risk",
-      technicalCredibility: "High — immediately legible weight cue",
-      dailyVersatility: "Moderate — reads distinctly as a workout shoe",
-      validationEffort: "High — requires multi-week outsole abrasion wear trial",
+      targetAudience: "Performance runners (26.6%) & weight-conscious Everyday runners",
+      consumerAppeal: "High kinetic appeal with speed-focused buyers; lower casual allure",
+      comfort: "Featherweight & effortless; firmer responsive step-in rather than pillow softness",
+      performance: "Fast turnover & nimble tempo feel; zoned heel rubber needs wear proof",
+      priceSensitivity: "$145–$160 ($30–$45 above Beginner $115 WTP; well below Perf. $175)",
+      weight: "~215 g (M9) — lightest concept (-27 g vs. Direction C, -63 g vs. Direction B)",
+      productDifferentiation: "Translucent engineered monofilament upper with kinetic midsole line",
+      evidenceStrength: "Strong on lightness priority (78% Perf); physical durability remains untested",
+      risks: "Exposed heel foam & translucent mesh trigger 438-mention durability anxiety",
+      unresolvedQuestions: "Can zoned rubber survive 300+ miles for heel-striking Everyday runners?",
     },
   },
   {
@@ -692,15 +714,25 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     ],
     validationHypothesis:
       "Pairing visible dual-density stability with a plain-language 350-mile durability story will hold strong purchase intent at $165–$175 among Everyday and Performance runners.",
+    comparisonSpecs: {
+      weightGrams: 278,
+      midpointPriceUsd: 172,
+      performanceFitPct: 68,
+      everydayFitPct: 81,
+      styleFitPct: 24,
+      beginnerFitPct: 74,
+    },
     matrix: {
-      segmentReach: "Broad core — Everyday (33%) & high-mileage Performance (27%)",
-      comfortProfile: "Plush impact protection & late-mile heel support",
-      visualExpression: "Expressive technical; visible dual-density layers",
-      pricePositioning: "$165–$180 (premium tier; requires strong proof)",
-      durabilityRisk: "Lower — full-contact rubber & structured knit",
-      technicalCredibility: "Very high — visible engineering proof points",
-      dailyVersatility: "Lower — athletic footprint limits casual pairing",
-      validationEffort: "Moderate — price elasticity & colorway reaction tests",
+      targetAudience: "Everyday daily trainers (32.6%) & mileage-focused Performance runners (26.6%)",
+      consumerAppeal: "Strong functional trust among runners; rejected by 74% of Style-conscious cohort",
+      comfort: "Plush concrete impact protection (81% Everyday priority) & late-mile heel stability",
+      performance: "High structural reliability & 300+ mi outsole coverage; heavier tempo turnover",
+      priceSensitivity: "$165–$180 (matches Perf. $175 WTP; +$32 over Everyday $140 & +$57 over Beg.)",
+      weight: "~278 g (M9) — heaviest stability build (+63 g vs. Direction A)",
+      productDifferentiation: "Visible dual-density midsole layers & external geometric heel frame",
+      evidenceStrength: "Backed by Everyday cushioning (81%) & durability (76%); Style polarization high",
+      risks: "Exposed hardware alienates style crossover; buyers above $140 often wait for 25% sales",
+      unresolvedQuestions: "Will monochrome finishes soften Style-conscious pushback on the heel frame?",
     },
   },
   {
@@ -732,15 +764,25 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     ],
     validationHypothesis:
       "When presented alongside transparent ride and durability specs, an understated tonal silhouette can unify Everyday (33%) and Style-conscious (21%) demand at $145–$155 without losing functional trust.",
+    comparisonSpecs: {
+      weightGrams: 242,
+      midpointPriceUsd: 148,
+      performanceFitPct: 48,
+      everydayFitPct: 70,
+      styleFitPct: 74,
+      beginnerFitPct: 58,
+    },
     matrix: {
-      segmentReach: "Widest bridge — Everyday (33%) + Style-conscious (21%) + select Beginners",
-      comfortProfile: "Balanced all-day cushion & smooth everyday ride",
-      visualExpression: "Understated & architectural; concealed technical details",
-      pricePositioning: "$140–$155 (aligned with Everyday $140 & Style $160 WTP)",
-      durabilityRisk: "Low–moderate — opaque knit & continuous rubber tread",
-      technicalCredibility: "Moderate — relies on ride proof & clear storytelling",
-      dailyVersatility: "Very high — run, commute, and travel crossover",
-      validationEffort: "Moderate — blind wear test vs. rendered credibility check",
+      targetAudience: "Everyday (32.6%) + Style-conscious (20.9%) crossover (53.5% combined study)",
+      consumerAppeal: "Widest multi-context appeal: 74% Style minimal fit + 62% positive versatility",
+      comfort: "Balanced all-day cushion & smooth transition from 5K runs to 8-hour standing/travel",
+      performance: "Concealed internal heel counter & full rubber tread; less specialized for racing",
+      priceSensitivity: "$140–$155 (sits squarely between Everyday $140 & Style-conscious $160 median WTP)",
+      weight: "~242 g (M9) — balanced middle ground (+27 g vs. Dir. A, -36 g vs. Dir. B)",
+      productDifferentiation: "Architectural tonal ripstop knit with concealed structural engineering",
+      evidenceStrength: "Strongest multi-segment overlap; relies on proving performance credibility blindly",
+      risks: "May read as a lifestyle sneaker to 68% of Performance runners without cut-away proof",
+      unresolvedQuestions: "Does plain-language wear-life proof convert Everyday runners at $148–$155?",
     },
   },
 ];
@@ -754,52 +796,64 @@ export interface MatrixDimension {
 
 export const MATRIX_DIMENSIONS: MatrixDimension[] = [
   {
-    key: "segmentReach",
-    label: "Segment fit",
+    key: "targetAudience",
+    label: "Target audience",
     group: "fit",
-    note: "Which cohorts align most naturally without heavy messaging compromises.",
+    note: "Primary buyer segments and combined study share addressed without heavy repositioning.",
   },
   {
-    key: "comfortProfile",
-    label: "Comfort profile",
+    key: "consumerAppeal",
+    label: "Consumer appeal",
+    group: "fit",
+    note: "How strongly the concept resonates emotionally and functionally across segments.",
+  },
+  {
+    key: "comfort",
+    label: "Comfort",
     group: "product",
-    note: "How the concept resolves Insight 01 (lightweight vs. plush vs. structured).",
+    note: "How the concept resolves Insight 01 (lightweight vs. plush vs. structured stability).",
   },
   {
-    key: "visualExpression",
-    label: "Visual expression",
+    key: "performance",
+    label: "Performance",
     group: "product",
-    note: "Where the silhouette sits on the Insight 02 minimal-to-technical spectrum.",
+    note: "Dynamic running ride capability, turnover, and long-mile outsole reliability.",
   },
   {
-    key: "dailyVersatility",
-    label: "Day-to-run versatility",
+    key: "priceSensitivity",
+    label: "Price sensitivity",
+    group: "commercial",
+    note: "Target price alignment against stated segment median willingness to pay (Insight 03).",
+  },
+  {
+    key: "weight",
+    label: "Weight",
+    group: "product",
+    note: "Target sample mass in grams (M9) relative to the 78% Performance lightweight priority.",
+  },
+  {
+    key: "productDifferentiation",
+    label: "Product differentiation",
+    group: "product",
+    note: "Distinct architectural and material cue that separates the concept in the market.",
+  },
+  {
+    key: "evidenceStrength",
+    label: "Evidence strength",
+    group: "commercial",
+    note: "Confidence and coverage of supporting study signals vs. open assumptions.",
+  },
+  {
+    key: "risks",
+    label: "Risks",
+    group: "commercial",
+    note: "Primary commercial, perception, or durability downside documented in the dataset.",
+  },
+  {
+    key: "unresolvedQuestions",
+    label: "Unresolved questions",
     group: "fit",
-    note: "Ability to cross over into commuting, walking, and travel (376 mentions).",
-  },
-  {
-    key: "technicalCredibility",
-    label: "Perceived credibility",
-    group: "fit",
-    note: "Whether experienced runners trust the silhouette before stepping inside.",
-  },
-  {
-    key: "pricePositioning",
-    label: "Price band vs. WTP",
-    group: "commercial",
-    note: "Alignment against stated segment median willingness to pay (Insight 03).",
-  },
-  {
-    key: "durabilityRisk",
-    label: "Durability risk",
-    group: "commercial",
-    note: "Exposure to the 438 outsole wear and upper longevity mentions.",
-  },
-  {
-    key: "validationEffort",
-    label: "Validation priority",
-    group: "commercial",
-    note: "Primary physical or quantitative proof needed before line commitment.",
+    note: "Specific unknowns requiring monadic colorway, price-choice, or physical wear trials.",
   },
 ];
 

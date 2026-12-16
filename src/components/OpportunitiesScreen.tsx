@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Check, Info } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Info } from "lucide-react";
 import { motion } from "motion/react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { Insight, OpportunityDirection, ScreenId } from "../types";
 import { MATRIX_DIMENSIONS, OPPORTUNITIES } from "../data/researchData";
 import { ConceptImage } from "./ConceptImage";
@@ -16,6 +26,7 @@ interface OpportunitiesScreenProps {
 }
 
 type MatrixFilter = "all" | "fit" | "product" | "commercial";
+type ChartMetricMode = "fit" | "specs";
 
 export function OpportunitiesScreen({
   insights,
@@ -29,6 +40,7 @@ export function OpportunitiesScreen({
     selectedOpportunityId ?? "technical"
   );
   const [matrixFilter, setMatrixFilter] = useState<MatrixFilter>("all");
+  const [chartMode, setChartMode] = useState<ChartMetricMode>("fit");
   const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
 
   const insightMap = useMemo(
@@ -45,7 +57,50 @@ export function OpportunitiesScreen({
     return MATRIX_DIMENSIONS.filter((d) => d.group === matrixFilter);
   }, [matrixFilter]);
 
+  const segmentChartData = useMemo(
+    () => [
+      {
+        segment: "Performance",
+        "A · Lighter": OPPORTUNITIES[0].comparisonSpecs.performanceFitPct,
+        "B · Performance": OPPORTUNITIES[1].comparisonSpecs.performanceFitPct,
+        "C · Technical": OPPORTUNITIES[2].comparisonSpecs.performanceFitPct,
+      },
+      {
+        segment: "Everyday",
+        "A · Lighter": OPPORTUNITIES[0].comparisonSpecs.everydayFitPct,
+        "B · Performance": OPPORTUNITIES[1].comparisonSpecs.everydayFitPct,
+        "C · Technical": OPPORTUNITIES[2].comparisonSpecs.everydayFitPct,
+      },
+      {
+        segment: "Style",
+        "A · Lighter": OPPORTUNITIES[0].comparisonSpecs.styleFitPct,
+        "B · Performance": OPPORTUNITIES[1].comparisonSpecs.styleFitPct,
+        "C · Technical": OPPORTUNITIES[2].comparisonSpecs.styleFitPct,
+      },
+      {
+        segment: "Beginner",
+        "A · Lighter": OPPORTUNITIES[0].comparisonSpecs.beginnerFitPct,
+        "B · Performance": OPPORTUNITIES[1].comparisonSpecs.beginnerFitPct,
+        "C · Technical": OPPORTUNITIES[2].comparisonSpecs.beginnerFitPct,
+      },
+    ],
+    []
+  );
+
+  const specChartData = useMemo(
+    () =>
+      OPPORTUNITIES.map((opp) => ({
+        concept: `${opp.letter}. ${opp.title.split(" ")[0]}`,
+        "Target Weight (g)": opp.comparisonSpecs.weightGrams,
+        "Midpoint Price ($)": opp.comparisonSpecs.midpointPriceUsd,
+      })),
+    []
+  );
+
   const approvedCount = insights.filter((i) => i.status === "approved").length;
+  const inspectedGovernanceAlerts = inspectedOpp.supportingInsightIds
+    .map((id) => insightMap[id])
+    .filter((ins): ins is Insight => Boolean(ins && ins.status !== "approved"));
 
   return (
     <div className="space-y-9">
@@ -96,6 +151,20 @@ export function OpportunitiesScreen({
         {OPPORTUNITIES.map((opp, idx) => {
           const isSelected = selectedOpportunityId === opp.id;
           const isInspected = inspectedId === opp.id;
+          const alerts = opp.supportingInsightIds
+            .map((id) => insightMap[id])
+            .filter(
+              (ins): ins is Insight =>
+                Boolean(
+                  ins &&
+                    (ins.status === "challenged" ||
+                      ins.status === "needs_validation" ||
+                      ins.status === "evidence_requested")
+                )
+            );
+          const pendingDeps = opp.supportingInsightIds
+            .map((id) => insightMap[id])
+            .filter((ins): ins is Insight => Boolean(ins && ins.status === "pending"));
 
           return (
             <motion.article
@@ -152,6 +221,28 @@ export function OpportunitiesScreen({
                       {opp.keyTradeOffs[0]}
                     </p>
                   </div>
+
+                  {(alerts.length > 0 || pendingDeps.length > 0) && (
+                    <div className="mt-3.5 rounded-[var(--ss-radius-sm)] border border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] px-3 py-2 text-[11px] text-[var(--ss-warn-text)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {alerts.length > 0
+                              ? `${alerts.length} supporting insight${alerts.length > 1 ? "s" : ""} flagged/challenged`
+                              : `${pendingDeps.length} supporting insight${pendingDeps.length > 1 ? "s" : ""} pending review`}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate("review")}
+                          className="underline underline-offset-2 font-medium cursor-pointer shrink-0"
+                        >
+                          Review
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -194,6 +285,118 @@ export function OpportunitiesScreen({
         })}
       </section>
 
+      {/* Product Comparison Chart */}
+      <section className="edition-card p-6 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] text-[var(--ss-ink-subtle)]">
+              Quantitative positioning · Grounded in segment top-2 priorities & target specs
+            </p>
+            <h2 className="font-editorial mt-1 text-2xl font-normal text-[var(--ss-ink)]">
+              {chartMode === "fit"
+                ? "Which audience segments align with each concept?"
+                : "How do target weight (g) and midpoint price ($) trade off?"}
+            </h2>
+          </div>
+
+          <div className="inline-flex items-center gap-1 border border-[var(--ss-border)] bg-[var(--ss-surface-muted)] p-1 rounded-[var(--ss-radius-sm)] self-start">
+            <button
+              type="button"
+              onClick={() => setChartMode("fit")}
+              className={`px-3 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-colors ${
+                chartMode === "fit"
+                  ? "bg-[var(--ss-accent)] text-[var(--ss-accent-ink)]"
+                  : "text-[var(--ss-ink-muted)] hover:text-[var(--ss-ink)]"
+              }`}
+            >
+              Segment alignment (%)
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode("specs")}
+              className={`px-3 py-1 text-[11px] font-medium rounded-lg whitespace-nowrap cursor-pointer transition-colors ${
+                chartMode === "specs"
+                  ? "bg-[var(--ss-accent)] text-[var(--ss-accent-ink)]"
+                  : "text-[var(--ss-ink-muted)] hover:text-[var(--ss-ink)]"
+              }`}
+            >
+              Weight (g) vs. Price ($)
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="h-[250px] w-full min-w-0"
+          role="img"
+          aria-label={
+            chartMode === "fit"
+              ? "Bar chart comparing segment alignment percentages across Directions A, B, and C"
+              : "Bar chart comparing target weight in grams and midpoint price in dollars across Directions A, B, and C"
+          }
+        >
+          <ResponsiveContainer width="100%" height={240}>
+            {chartMode === "fit" ? (
+              <BarChart data={segmentChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--ss-border)" vertical={false} />
+                <XAxis
+                  dataKey="segment"
+                  tick={{ fill: "var(--ss-ink-muted)", fontSize: 11 }}
+                  axisLine={{ stroke: "var(--ss-border)" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  unit="%"
+                  tick={{ fill: "var(--ss-ink-subtle)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--ss-surface)",
+                    borderColor: "var(--ss-border-strong)",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                    color: "var(--ss-ink)",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: "11px" }} />
+                <Bar dataKey="A · Lighter" fill="var(--ss-chart-3)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="B · Performance" fill="var(--ss-chart-2)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="C · Technical" fill="var(--ss-chart-1)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            ) : (
+              <BarChart data={specChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--ss-border)" vertical={false} />
+                <XAxis
+                  dataKey="concept"
+                  tick={{ fill: "var(--ss-ink-muted)", fontSize: 11 }}
+                  axisLine={{ stroke: "var(--ss-border)" }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fill: "var(--ss-ink-subtle)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--ss-surface)",
+                    borderColor: "var(--ss-border-strong)",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                    color: "var(--ss-ink)",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: "11px" }} />
+                <Bar dataKey="Target Weight (g)" fill="var(--ss-chart-2)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Midpoint Price ($)" fill="var(--ss-chart-1)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            )}
+          </ResponsiveContainer>
+        </div>
+      </section>
+
       {/* Detailed Direction Dossier */}
       <section
         aria-label={`Detailed dossier for ${inspectedOpp.title}`}
@@ -225,6 +428,24 @@ export function OpportunitiesScreen({
             ))}
           </div>
         </div>
+
+        {inspectedGovernanceAlerts.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ss-warn-border)] bg-[var(--ss-warn-bg)] px-6 py-3 text-xs">
+            <span className="text-[var(--ss-warn-text)]">
+              <strong className="font-semibold">Downstream governance note:</strong>{" "}
+              {inspectedGovernanceAlerts.length} supporting insight
+              {inspectedGovernanceAlerts.length > 1 ? "s" : ""} for Direction {inspectedOpp.letter}{" "}
+              ({inspectedGovernanceAlerts.map((i) => i.code).join(", ")}) not yet approved.
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate("review")}
+              className="font-semibold text-[var(--ss-warn-text)] underline underline-offset-4 cursor-pointer shrink-0"
+            >
+              Resolve in Human Review
+            </button>
+          </div>
+        )}
 
         <div className="grid gap-6 p-6 md:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-4">
@@ -319,10 +540,10 @@ export function OpportunitiesScreen({
           <div className="inline-flex flex-wrap items-center gap-1 border border-[var(--ss-border)] bg-[var(--ss-surface)] p-1 rounded-[var(--ss-radius-sm)] self-start">
             {(
               [
-                { id: "all", label: "All dimensions (8)" },
-                { id: "fit", label: "Audience & fit" },
-                { id: "product", label: "Product" },
-                { id: "commercial", label: "Commercial & risk" },
+                { id: "all", label: "All dimensions (10)" },
+                { id: "fit", label: "Audience & appeal" },
+                { id: "product", label: "Product & specs" },
+                { id: "commercial", label: "Risk & commercial" },
               ] as const
             ).map((tab) => (
               <button

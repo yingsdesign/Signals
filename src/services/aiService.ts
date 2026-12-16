@@ -2,19 +2,28 @@ import type {
   AiResult,
   AlternativeInterpretationsOutput,
   ContradictionsOutput,
+  CopilotIntent,
+  CopilotQueryOutput,
   DatasetSummaryOutput,
   ExplainInsightOutput,
   Insight,
+  OpportunityDirection,
   RewriteInsightOutput,
   SegmentId,
 } from "../types";
-import { AUDIENCE_SEGMENTS, CONFLICTING_SIGNALS, EMERGING_THEMES, SEGMENT_MAP } from "../data/researchData";
+import {
+  AUDIENCE_SEGMENTS,
+  CONFLICTING_SIGNALS,
+  EMERGING_THEMES,
+  OPPORTUNITIES,
+  SEGMENT_MAP,
+} from "../data/researchData";
 
 const FALLBACK_NOTICE =
   "Live Gemini synthesis is unavailable right now. Showing deterministic local demo analysis.";
 
 async function postAiAnalyze<T>(
-  action: "summarize" | "explain" | "alternatives" | "contradictions" | "rewrite",
+  action: "summarize" | "explain" | "alternatives" | "contradictions" | "rewrite" | "copilot",
   payload: Record<string, unknown>,
   fallback: () => T
 ): Promise<AiResult<T>> {
@@ -451,3 +460,227 @@ export async function rewriteInsightWithFeedback(
     }
   );
 }
+
+export function detectCopilotIntent(question: string, explicit?: CopilotIntent): CopilotIntent {
+  if (explicit && explicit !== "freeform") return explicit;
+  const q = question.toLowerCase();
+  if (/compar|versus|vs\.?|segment|cohort|performance|everyday|style|beginner/.test(q)) {
+    return "compare_segments";
+  }
+  if (/follow-up|follow up|next research|wear test|validate|validation|study|method/.test(q)) {
+    return "follow_up_research";
+  }
+  if (/trade-off|tradeoff|risk|weight|durability|downside/.test(q)) {
+    return "product_tradeoffs";
+  }
+  if (/opportun|direction|lighter|technical|shoe|concept|recommend|which one/.test(q)) {
+    return "opportunity_qa";
+  }
+  if (/contradict|counter|conflict|pushback|disagree/.test(q)) {
+    return "contradictions";
+  }
+  if (/alternat|other view|bias|reframe/.test(q)) {
+    return "alternatives";
+  }
+  if (/why|reason|how was|evidence behind/.test(q)) {
+    return "explain_why";
+  }
+  if (/summar|overview|key pattern|top theme/.test(q)) {
+    return "summarize";
+  }
+  return "freeform";
+}
+
+export async function askShiftCopilot(params: {
+  question: string;
+  intent?: CopilotIntent;
+  activeInsight: Insight;
+  allInsights: Insight[];
+  selectedSegment: SegmentId | "all";
+  selectedOpportunityId: OpportunityDirection["id"] | null;
+}): Promise<AiResult<CopilotQueryOutput>> {
+  const resolvedIntent = detectCopilotIntent(params.question, params.intent);
+  const segObj = params.selectedSegment === "all" ? null : SEGMENT_MAP[params.selectedSegment];
+  const oppObj = params.selectedOpportunityId
+    ? OPPORTUNITIES.find((o) => o.id === params.selectedOpportunityId) ?? null
+    : null;
+
+  const statusLine = params.allInsights
+    .map((i) => `${i.code} (${i.title}): status=${i.status}, confidence=${i.confidenceTier}`)
+    .join("; ");
+
+  const context = [
+    `Active segment filter: ${segObj ? `${segObj.name} (n=${segObj.count}, WTP $${segObj.medianWtp}, ${segObj.avgWeeklyMiles} mi/wk)` : "All 4 segments (n=1,284)"}.`,
+    `Active insight: ${params.activeInsight.code} — ${params.activeInsight.title}. Evidence: ${params.activeInsight.observedEvidence} Limitations: ${params.activeInsight.limitations}`,
+    `Review states: ${statusLine}.`,
+    `Selected product direction: ${oppObj ? `Direction ${oppObj.letter} (${oppObj.title}, ${oppObj.targetPriceBand}, ${oppObj.targetWeight})` : "None selected yet"}.`,
+    `Segments: Performance (n=342, $175 WTP, 38 mi/wk, 78% lightweight, 68% visible tech), Everyday (n=418, $140 WTP, 14 mi/wk, 81% cushioning, 76% durability), Style-conscious (n=268, $160 WTP, 4 mi/wk, 74% minimal), Beginner (n=256, $115 WTP, 6 mi/wk, 79% price/value).`,
+    `Opportunities: Dir A Lighter (~215g, $145-$160), Dir B Performance (~278g, $165-$180), Dir C Technical not tactical (~242g, $140-$155).`,
+  ].join("\n");
+
+  return postAiAnalyze<CopilotQueryOutput>(
+    "copilot",
+    {
+      question: params.question,
+      intent: resolvedIntent,
+      context,
+    },
+    () => {
+      if (resolvedIntent === "compare_segments") {
+        const perf = SEGMENT_MAP.performance;
+        const style = SEGMENT_MAP.style;
+        const everyday = SEGMENT_MAP.everyday;
+        const beg = SEGMENT_MAP.beginner;
+        return {
+          headline: segObj
+            ? `${segObj.name} vs. rest of study (n = ${segObj.count})`
+            : "Four segments diverge sharpest on style hardware and price ceiling",
+          summary: segObj
+            ? `${segObj.name} (${segObj.sharePct}% of respondents, $${segObj.medianWtp} median WTP) prioritizes ${segObj.primaryDriver.toLowerCase()}, averaging ${segObj.avgWeeklyMiles} weekly miles.`
+            : `Everyday runners are the largest cohort (n = ${everyday.count}, 32.6%) sitting in the middle on style, while Performance (n = ${perf.count}) and Style-conscious (n = ${style.count}) pull in opposite visual directions.`,
+          keyPoints: [
+            `Style polarity: ${style.priorities.minimalStyle}% of Style-conscious prioritize minimal silhouettes vs. ${perf.priorities.visibleTech}% of Performance favoring visible tech.`,
+            `Willingness to pay spreads $60: Beginner $${beg.medianWtp} → Everyday $${everyday.medianWtp} → Style $${style.medianWtp} → Performance $${perf.medianWtp}.`,
+            `Comfort split: Everyday ranks cushioning #1 (${everyday.priorities.cushioning}%) and durability #2 (${everyday.priorities.durability}%); Performance puts lightweight first (${perf.priorities.lightweight}%).`,
+          ],
+          tradeOffOrRisk:
+            "Building a single shoe to please both extreme Performance (visible tech, <220 g) and Style-conscious (tonal minimal) buyers risks looking generic to Everyday swing buyers.",
+          recommendedAction:
+            "Filter Overview or Insight Engine by Everyday runners to see how the largest swing cohort resolves visual vs. cushioning trade-offs.",
+          referencedInsightIds: ["ins-comfort", "ins-style", "ins-price"],
+        };
+      }
+
+      if (resolvedIntent === "follow_up_research") {
+        const openItems = params.allInsights.filter(
+          (i) => i.status === "challenged" || i.status === "needs_validation" || i.status === "evidence_requested"
+        );
+        return {
+          headline: "Three prioritized follow-up studies before tooling lock",
+          summary:
+            openItems.length > 0
+              ? `${openItems.length} insight(s) currently have open human flags or evidence requests (${openItems.map((i) => i.code).join(", ")}), pointing directly to monadic colorway, price-choice, and wear-trial validation.`
+              : "Because the 1,284-person study relies on static renders and stated WTP, three physical and quantitative follow-ups are needed before committing production molds.",
+          keyPoints: [
+            "Weeks 1–2 · Monadic colorway A/B test (n = 600): isolate whether matte tonal colorways remove Style-conscious friction on technical silhouettes (INS-02).",
+            "Weeks 2–3 · Gabor-Granger price elasticity test ($125–$170): separate true Beginner price ceiling ($115) from plain-language durability framing lift (INS-03).",
+            "Weeks 3–8 · 100-mile blind wear trial (n = 48 runners + 12 commuters): measure step-in plushness vs. late-mile stability and heel rubber wear (INS-01).",
+          ],
+          tradeOffOrRisk:
+            "Skipping blind physical wear trials leaves heel abrasion risk (438 durability mentions) unverified prior to factory tooling.",
+          recommendedAction:
+            "Use 'Request evidence' in Human Review to attach specific study owners or proceed to Decision Brief to track validation milestones.",
+          referencedInsightIds: ["ins-comfort", "ins-style", "ins-price"],
+        };
+      }
+
+      if (resolvedIntent === "product_tradeoffs") {
+        return {
+          headline: oppObj
+            ? `Trade-off profile for Direction ${oppObj.letter}: ${oppObj.title}`
+            : "Every footwear direction trades off weight, durability, or visual appeal",
+          summary: oppObj
+            ? `${oppObj.title} (${oppObj.targetPriceBand}, ${oppObj.targetWeight}) directly serves ${oppObj.targetAudience}, while carrying explicit trade-offs that must be validated.`
+            : "Direction A minimizes weight (~215 g) at higher durability risk, Direction B maximizes visible cushion/support (~278 g) at the expense of style crossover, and Direction C balances both (~242 g) while needing ride proof.",
+          keyPoints: oppObj
+            ? oppObj.keyTradeOffs
+            : [
+                "Direction A (~215 g, $145–$160): hits Performance lightness (78%) but exposes heel foam to Everyday wear concern (438 mentions).",
+                "Direction B (~278 g, $165–$180): solves Everyday cushioning (81%) and visible engineering, yet loses 74% of Style-conscious buyers.",
+                "Direction C (~242 g, $140–$155): bridges Everyday ($140 WTP) + Style ($160 WTP), but risks looking too casual to Performance runners.",
+              ],
+          tradeOffOrRisk:
+            "None of the three concepts meets the Beginner $115 median willingness to pay without eroding midsole foam quality.",
+          recommendedAction:
+            "Inspect the 10-dimension comparison matrix and Product Comparison Chart on Screen 04 Opportunities.",
+          referencedInsightIds: ["ins-comfort", "ins-style", "ins-price"],
+        };
+      }
+
+      if (resolvedIntent === "opportunity_qa") {
+        const recommended = oppObj ?? OPPORTUNITIES[2];
+        return {
+          headline: `Opportunity analysis: ${recommended.letter}. ${recommended.title}`,
+          summary: `${recommended.title} targets ${recommended.targetAudience} at ${recommended.targetPriceBand} (${recommended.targetWeight}). ${recommended.consumerNeed}`,
+          keyPoints: [
+            `Grounded in ${recommended.supportingInsightIds.map((id) => id.replace("ins-", "INS-").toUpperCase()).join(", ")} (inspect human review state before advancing).`,
+            `Core differentiation: ${recommended.matrix.productDifferentiation}.`,
+            `Validation hypothesis: ${recommended.validationHypothesis}`,
+          ],
+          tradeOffOrRisk: recommended.keyTradeOffs[0],
+          recommendedAction:
+            "Compare all three directions on Screen 04 and record human rationale for advancing one candidate to physical testing.",
+          referencedInsightIds: recommended.supportingInsightIds,
+        };
+      }
+
+      if (resolvedIntent === "explain_why") {
+        return {
+          headline: `${params.activeInsight.code}: Why this insight was synthesized`,
+          summary: params.activeInsight.aiReasoningSummary,
+          keyPoints: [
+            `Observed evidence: ${params.activeInsight.observedEvidence}`,
+            `AI interpretation: ${params.activeInsight.aiInterpretation}`,
+            `Contextual confidence: ${params.activeInsight.confidenceTier} — ${params.activeInsight.confidenceRationale}`,
+          ],
+          tradeOffOrRisk: `Limitation: ${params.activeInsight.limitations}`,
+          recommendedAction: `Next validation: ${params.activeInsight.recommendedValidation}`,
+          referencedInsightIds: [params.activeInsight.id],
+        };
+      }
+
+      if (resolvedIntent === "contradictions") {
+        return {
+          headline: `Counter-signals challenging ${params.activeInsight.code}`,
+          summary: `Even where directional patterns hold, minority cohorts inside the 1,284-person study push back against oversimplification on "${params.activeInsight.title}".`,
+          keyPoints: [
+            ...params.activeInsight.contradictingQuotes.map(
+              (q) => `${q.respondentCode} (${q.segmentLabel}, ${q.weeklyContext}): "${q.text}"`
+            ),
+            "Everyday runners (n = 418, 32.6%) consistently sit between extreme poles (49% minimal vs. 46% visible tech) and show 56% baseline positive sentiment.",
+            "376 versatility mentions reward crossover utility even when specialized performance cues are understated.",
+          ],
+          tradeOffOrRisk:
+            "Treating polarized extremes as absolute rules risks missing crossover buyers who respond to tonal finishes or balanced modern foams.",
+          recommendedAction:
+            "Open the 'Contradictions' tab inside Insight Engine or log a formal Challenge in Human Review.",
+          referencedInsightIds: [params.activeInsight.id],
+        };
+      }
+
+      if (resolvedIntent === "alternatives") {
+        return {
+          headline: `Alternative framings for ${params.activeInsight.code}`,
+          summary: `Before locking "${params.activeInsight.title}" into the Decision Brief, test three competing explanations against the same fictional evidence.`,
+          keyPoints: [
+            "Colorway vs. geometry hypothesis: matte monochrome finishes may neutralize exposed hardware friction (supported by R-0772).",
+            "Communication vs. tooling hypothesis: explicit underfoot ride-feel labeling may resolve comfort confusion without splitting SKUs.",
+            "Discount-conditioning hypothesis: price resistance above $140 may reflect 25% seasonal sale expectations rather than lack of value comprehension.",
+          ],
+          tradeOffOrRisk:
+            "Advancing only the primary AI framing risks confirmation bias across design and merchandising gates.",
+          recommendedAction:
+            "Use 'Edit' or 'Challenge' in Screen 03 Human Review to refine the insight wording while preserving the original AI draft.",
+          referencedInsightIds: [params.activeInsight.id],
+        };
+      }
+
+      return {
+        headline: "Study synthesis: 1,284 signals across 3 core product tensions",
+        summary:
+          "Overall sentiment leans 51.7% positive (664 responses), yet segment priorities diverge on comfort definition (684 mentions), visible vs. minimal design (519 mentions), and price ceilings ($115 Beginner to $175 Performance).",
+        keyPoints: [
+          "Comfort is not one thing (INS-01): Performance wants sub-230 g agility (78%) while Everyday wants plush cushioning (81%) & 300+ mi durability (76%).",
+          "Style signals split (INS-02): 74% Style-conscious prefer minimal tonal lines vs. 68% Performance expecting visible technical cues.",
+          "Price is tiered (INS-03): Direction C ($140–$155) aligns tightly with Everyday ($140) and Style ($160) WTP, leaving Beginners ($115) as an open portfolio question.",
+        ],
+        tradeOffOrRisk:
+          "All signals come from static concept evaluations and unpriced WTP prompts—physical wear trials and choice-based pricing remain unverified.",
+        recommendedAction:
+          "Complete human review of all 3 insights on Screen 03, then advance the strongest candidate on Screen 04.",
+        referencedInsightIds: ["ins-comfort", "ins-style", "ins-price"],
+      };
+    }
+  );
+}
+

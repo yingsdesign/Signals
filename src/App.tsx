@@ -22,6 +22,7 @@ import { InsightEngineScreen } from "./components/InsightEngineScreen";
 import { HumanReviewScreen } from "./components/HumanReviewScreen";
 import { OpportunitiesScreen } from "./components/OpportunitiesScreen";
 import { DecisionSummaryScreen } from "./components/DecisionSummaryScreen";
+import { DesignSystemLabScreen } from "./components/DesignSystemLabScreen";
 
 const STORAGE_KEY = "signal-shift-workspace-v1";
 const EDITION_KEY = "signal-shift-edition-v1";
@@ -44,8 +45,20 @@ function loadWorkspaceState(): WorkspaceState {
     if (!Array.isArray(parsed.insights) || parsed.insights.length === 0) {
       return createInitialState();
     }
+    const baseById = Object.fromEntries(INITIAL_INSIGHTS.map((ins) => [ins.id, ins]));
+    const hydratedInsights = parsed.insights.map((ins) => {
+      const base = baseById[ins.id];
+      if (!base) return ins;
+      return {
+        ...base,
+        ...ins,
+        limitations: ins.limitations ?? base.limitations,
+        recommendedValidation: ins.recommendedValidation ?? base.recommendedValidation,
+        editHistory: Array.isArray(ins.editHistory) ? ins.editHistory : [],
+      };
+    });
     return {
-      insights: parsed.insights,
+      insights: hydratedInsights,
       activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [...INITIAL_ACTIVITY_LOG],
       selectedOpportunityId: parsed.selectedOpportunityId ?? null,
       decisionRationale: typeof parsed.decisionRationale === "string" ? parsed.decisionRationale : "",
@@ -56,17 +69,37 @@ function loadWorkspaceState(): WorkspaceState {
   }
 }
 
-function loadInitialEdition(): VisualEdition {
+function parseEditionFromLocation(): VisualEdition | null {
   try {
+    const path = window.location.pathname.toLowerCase().replace(/\/+$/, "");
+    if (path === "/v1" || path.endsWith("/v1")) return "v1";
+    if (path === "/v2" || path.endsWith("/v2")) return "v2";
+
     const params = new URLSearchParams(window.location.search);
-    const param = params.get("edition")?.toLowerCase();
-    if (param === "c" || param === "d") return param;
-    const saved = window.localStorage.getItem(EDITION_KEY);
-    if (saved === "c" || saved === "d") return saved;
+    const vParam = params.get("v")?.toLowerCase();
+    if (vParam === "1" || vParam === "v1") return "v1";
+    if (vParam === "2" || vParam === "v2") return "v2";
+
+    const edParam = params.get("edition")?.toLowerCase();
+    if (edParam === "v1" || edParam === "c") return "v1";
+    if (edParam === "v2" || edParam === "d") return "v2";
   } catch {
     // Ignore
   }
-  return "c";
+  return null;
+}
+
+function loadInitialEdition(): VisualEdition {
+  const fromUrl = parseEditionFromLocation();
+  if (fromUrl) return fromUrl;
+  try {
+    const saved = window.localStorage.getItem(EDITION_KEY);
+    if (saved === "v1" || saved === "c") return "v1";
+    if (saved === "v2" || saved === "d") return "v2";
+  } catch {
+    // Ignore
+  }
+  return "v1";
 }
 
 function makeActivity(
@@ -107,15 +140,45 @@ export function App() {
     insightId: string;
     mode?: "challenge" | "edit";
   } | null>(null);
+  const [lastUndoSnapshot, setLastUndoSnapshot] = useState<{
+    label: string;
+    previousState: WorkspaceState;
+  } | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-edition", edition);
     try {
       window.localStorage.setItem(EDITION_KEY, edition);
+      const targetPath = `/${edition}`;
+      const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, "") || "/";
+      if (currentPath !== targetPath) {
+        window.history.replaceState({ edition }, "", targetPath);
+      }
     } catch {
       // Ignore
     }
   }, [edition]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const fromUrl = parseEditionFromLocation();
+      if (fromUrl) setEdition(fromUrl);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const handleChangeEdition = useCallback((next: VisualEdition) => {
+    setEdition(next);
+    try {
+      const targetPath = `/${next}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ edition: next }, "", targetPath);
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -145,6 +208,7 @@ export function App() {
     setWorkspace((prev) => {
       const target = prev.insights.find((i) => i.id === insightId);
       if (!target) return prev;
+      setLastUndoSnapshot({ label: `Approved ${target.code}`, previousState: prev });
       return {
         ...prev,
         insights: prev.insights.map((i) =>
@@ -171,6 +235,7 @@ export function App() {
     setWorkspace((prev) => {
       const target = prev.insights.find((i) => i.id === insightId);
       if (!target) return prev;
+      setLastUndoSnapshot({ label: `Reopened ${target.code}`, previousState: prev });
       const wasEdited =
         target.title !== target.originalTitle ||
         target.explanation !== target.originalExplanation;
@@ -206,6 +271,7 @@ export function App() {
       setWorkspace((prev) => {
         const target = prev.insights.find((i) => i.id === insightId);
         if (!target) return prev;
+        setLastUndoSnapshot({ label: `Edited ${target.code}`, previousState: prev });
         return {
           ...prev,
           insights: prev.insights.map((i) =>
@@ -252,6 +318,7 @@ export function App() {
     setWorkspace((prev) => {
       const target = prev.insights.find((i) => i.id === insightId);
       if (!target) return prev;
+      setLastUndoSnapshot({ label: `Restored original AI draft for ${target.code}`, previousState: prev });
       return {
         ...prev,
         insights: prev.insights.map((i) =>
@@ -292,6 +359,7 @@ export function App() {
       setWorkspace((prev) => {
         const target = prev.insights.find((i) => i.id === insightId);
         if (!target) return prev;
+        setLastUndoSnapshot({ label: `Challenged ${target.code}`, previousState: prev });
         const segName =
           challenge.contradictingSegment === "multiple"
             ? "multiple segments"
@@ -329,6 +397,7 @@ export function App() {
     setWorkspace((prev) => {
       const target = prev.insights.find((i) => i.id === insightId);
       if (!target) return prev;
+      setLastUndoSnapshot({ label: `Flagged ${target.code} for validation`, previousState: prev });
       return {
         ...prev,
         insights: prev.insights.map((i) =>
@@ -350,11 +419,60 @@ export function App() {
     });
   }, []);
 
+  const handleRequestEvidence = useCallback(
+    (
+      insightId: string,
+      req: { topic: string; method: string; ownerSegment: SegmentId | "multiple" }
+    ) => {
+      const ts = formatCurrentTimestamp();
+      setWorkspace((prev) => {
+        const target = prev.insights.find((i) => i.id === insightId);
+        if (!target) return prev;
+        setLastUndoSnapshot({ label: `Requested evidence for ${target.code}`, previousState: prev });
+        const segName =
+          req.ownerSegment === "multiple"
+            ? "cross-segment"
+            : SEGMENT_MAP[req.ownerSegment].shortName;
+        return {
+          ...prev,
+          insights: prev.insights.map((i) =>
+            i.id === insightId
+              ? {
+                  ...i,
+                  status: "evidence_requested",
+                  evidenceRequest: { ...req, requestedAt: ts },
+                  lastUpdatedAt: ts,
+                }
+              : i
+          ),
+          activityLog: [
+            makeActivity(
+              "Human reviewer",
+              "evidence_requested",
+              `Requested evidence: ${target.code}`,
+              `${req.method} (${segName}): "${req.topic}"`,
+              insightId
+            ),
+            ...prev.activityLog,
+          ],
+        };
+      });
+    },
+    []
+  );
+
+  const handleUndoLastAction = useCallback(() => {
+    if (!lastUndoSnapshot) return;
+    setWorkspace(lastUndoSnapshot.previousState);
+    setLastUndoSnapshot(null);
+  }, [lastUndoSnapshot]);
+
   const handleSelectOpportunity = useCallback((id: OpportunityDirection["id"]) => {
     setWorkspace((prev) => {
       if (prev.selectedOpportunityId === id) return prev;
       const opp = OPPORTUNITIES.find((o) => o.id === id);
       if (!opp) return prev;
+      setLastUndoSnapshot({ label: `Selected Direction ${opp.letter}`, previousState: prev });
       const shouldSeedRationale =
         !prev.decisionRationale.trim() ||
         Object.values(DEFAULT_RATIONALES).includes(prev.decisionRationale);
@@ -398,6 +516,7 @@ export function App() {
   const handleResetWorkspace = useCallback(() => {
     const fresh = createInitialState();
     setWorkspace(fresh);
+    setLastUndoSnapshot(null);
     setSelectedSegment("all");
     setSearchQuery("");
     setFocusedEngineInsightId(null);
@@ -421,7 +540,10 @@ export function App() {
   const pendingCount = workspace.insights.filter((i) => i.status === "pending").length;
   const approvedCount = workspace.insights.filter((i) => i.status === "approved").length;
   const attentionCount = workspace.insights.filter(
-    (i) => i.status === "needs_validation" || i.status === "challenged"
+    (i) =>
+      i.status === "needs_validation" ||
+      i.status === "challenged" ||
+      i.status === "evidence_requested"
   ).length;
   const selectedOpp = OPPORTUNITIES.find((o) => o.id === workspace.selectedOpportunityId) ?? null;
 
@@ -429,7 +551,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <AppShell
         edition={edition}
-        onChangeEdition={setEdition}
+        onChangeEdition={handleChangeEdition}
         activeScreen={activeScreen}
         onNavigate={handleNavigate}
         searchQuery={searchQuery}
@@ -439,6 +561,7 @@ export function App() {
         approvedCount={approvedCount}
         totalInsights={workspace.insights.length}
         selectedDirectionLabel={selectedOpp ? `${selectedOpp.letter}. ${selectedOpp.title}` : null}
+        selectedOpportunityId={workspace.selectedOpportunityId}
         insights={workspace.insights}
         selectedSegment={selectedSegment}
         onJumpToInsight={handleJumpToInsight}
@@ -460,7 +583,10 @@ export function App() {
                 selectedSegment={selectedSegment}
                 onSelectSegment={setSelectedSegment}
                 searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery("")}
                 insights={workspace.insights}
+                activityLog={workspace.activityLog}
+                selectedOpportunityId={workspace.selectedOpportunityId}
                 onNavigate={handleNavigate}
                 onJumpToInsight={handleJumpToInsight}
                 onLogAiQuery={handleLogAiQuery}
@@ -474,8 +600,11 @@ export function App() {
                 onClearFocus={() => setFocusedEngineInsightId(null)}
                 selectedSegment={selectedSegment}
                 onSelectSegment={setSelectedSegment}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery("")}
                 onFlagUncertainty={handleFlagUncertainty}
                 onSubmitChallenge={handleChallengeInsight}
+                onRequestEvidence={handleRequestEvidence}
                 onEditInsight={handleEditInsight}
                 onOpenInReview={handleOpenInReview}
                 onNavigate={handleNavigate}
@@ -487,6 +616,8 @@ export function App() {
               <HumanReviewScreen
                 insights={workspace.insights}
                 activityLog={workspace.activityLog}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery("")}
                 focusTarget={reviewFocusTarget}
                 onClearFocusTarget={() => setReviewFocusTarget(null)}
                 onApprove={handleApproveInsight}
@@ -494,7 +625,11 @@ export function App() {
                 onEdit={handleEditInsight}
                 onChallenge={handleChallengeInsight}
                 onFlagUncertainty={handleFlagUncertainty}
+                onRequestEvidence={handleRequestEvidence}
                 onRestoreOriginal={handleRestoreOriginal}
+                undoBanner={lastUndoSnapshot ? { label: lastUndoSnapshot.label } : null}
+                onUndoLastAction={handleUndoLastAction}
+                onDismissUndo={() => setLastUndoSnapshot(null)}
                 onNavigate={handleNavigate}
                 onLogAiQuery={handleLogAiQuery}
               />
@@ -522,6 +657,14 @@ export function App() {
                 activityLog={workspace.activityLog}
                 onNavigate={handleNavigate}
                 onPrintReport={handlePrintReport}
+              />
+            )}
+
+            {activeScreen === "design-system" && (
+              <DesignSystemLabScreen
+                edition={edition}
+                onChangeEdition={handleChangeEdition}
+                onNavigate={handleNavigate}
               />
             )}
           </motion.div>
