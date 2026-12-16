@@ -1,0 +1,6 @@
+{
+  "name": "SIGNAL / SHIFT",
+  "description": "Turn consumer signals into confident product decisions. An AI-native consumer intelligence workspace pairing structured synthesis with human judgment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
