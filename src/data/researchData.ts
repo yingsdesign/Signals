@@ -7,6 +7,9 @@ import type {
   NextResearchStep,
   OpportunityDirection,
 } from "../types";
+import shoeLighterImage from "../assets/images/shoe_lighter_design_1797396115415.jpg";
+import shoePerformanceImage from "../assets/images/shoe_performance_feel_1797396117709.jpg";
+import shoeTechnicalImage from "../assets/images/shoe_technical_minimal_1797396117161.jpg";
 
 export const STUDY_META = {
   projectName: "Next-Gen Running Collection",
@@ -640,7 +643,7 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     letter: "A",
     title: "Lighter by design",
     focus: "Lightweight materials and effortless movement.",
-    imageUrl: "/src/assets/images/shoe_lighter_design_1797396115415.jpg",
+    imageUrl: shoeLighterImage,
     imageAlt:
       "Studio side-profile prototype of an ultralight warm off-white mesh running shoe with a thin chartreuse midsole stripe on a limestone plinth",
     targetPriceBand: "$145–$160",
@@ -690,7 +693,7 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     letter: "B",
     title: "Performance you can feel",
     focus: "Cushioning, support, and long-distance comfort.",
-    imageUrl: "/src/assets/images/shoe_performance_feel_1797396117709.jpg",
+    imageUrl: shoePerformanceImage,
     imageAlt:
       "Studio side-profile prototype of a structured charcoal and sage cushioned running shoe with a sculpted cream midsole and muted orange heel clip",
     targetPriceBand: "$165–$180",
@@ -740,7 +743,7 @@ export const OPPORTUNITIES: OpportunityDirection[] = [
     letter: "C",
     title: "Technical, not tactical",
     focus: "Minimalist styling with subtle performance details.",
-    imageUrl: "/src/assets/images/shoe_technical_minimal_1797396117161.jpg",
+    imageUrl: shoeTechnicalImage,
     imageAlt:
       "Studio side-profile prototype of a minimalist bone-white seamless knit running shoe with a clean tonal sculpted midsole and dark rubber tread",
     targetPriceBand: "$140–$155",
