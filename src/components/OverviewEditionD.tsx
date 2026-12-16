@@ -29,6 +29,7 @@ import {
   STUDY_META,
 } from "../data/researchData";
 import { InsightStatusBadge } from "./StatusIndicator";
+import { EvidenceVisuals } from "./EvidenceVisuals";
 import { EmptyState, SearchInput, SortButton } from "./ui/DesignPrimitives";
 
 interface OverviewEditionDProps {
@@ -507,7 +508,7 @@ export function OverviewEditionD({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[var(--ss-ink)]">
-                  How intense are peak vs. friction signals?
+                  Signal Intensity Gauge
                 </h2>
                 <p className="mt-0.5 text-[11px] text-[var(--ss-ink-subtle)]">
                   {gaugeMode === "max"
@@ -1133,6 +1134,8 @@ export function OverviewEditionD({
           </div>
         </section>
       </div>
+      <EvidenceVisuals showDriverHoldback />
+
     </div>
   );
 }

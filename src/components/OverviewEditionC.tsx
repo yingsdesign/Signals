@@ -26,6 +26,7 @@ import {
   STUDY_META,
 } from "../data/researchData";
 import { InsightStatusBadge } from "./StatusIndicator";
+import { EvidenceVisuals } from "./EvidenceVisuals";
 import { EmptyState, SortButton } from "./ui/DesignPrimitives";
 
 interface OverviewEditionCProps {
@@ -991,6 +992,8 @@ export function OverviewEditionC({
           </div>
         </div>
       </div>
+      <EvidenceVisuals showSignalGauge />
+
     </div>
   );
 }
